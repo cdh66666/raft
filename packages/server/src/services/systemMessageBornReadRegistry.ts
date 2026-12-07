@@ -116,6 +116,9 @@ export const SYSTEM_MESSAGE_BORN_READ_CLASSIFICATION = {
   // with inboxFactPolicy mode "skip" (no facts at all): the resource receipt
   // line and the "created from this message" label in a source thread.
   "task.lifecycle_thread": "born-read",
+  // A chat reply in a task's own conversation leaves one short line under the
+  // message the task came from (taskReplyEcho). Born-read for whoever replied.
+  "task.reply_echo": "born-read",
   // A hosted Cindy's Day-2 recap wake (the server fires it, no Computer):
   // unread for her, born-read for the owner whose thread it lands in.
   "onboarding.hosted_recap_wake": "born-read",
@@ -258,6 +261,9 @@ export const SYSTEM_MESSAGE_NOTIFICATION_EVENT = {
   // agents as before (agent delivery does not read this map); a person it
   // @mentions (the one a task was taken from) is still notified, as a mention.
   "task.lifecycle_thread": "none",
+  // The echo is a timeline line under the source message. It pushes to nobody;
+  // the task conversation already notified the people who follow the task.
+  "task.reply_echo": "none",
   "onboarding.hosted_recap_wake": "none",
   "action_card.result_reply": "none",
   "assistant.delegated_receipt": "none",
@@ -340,6 +346,7 @@ export const SYSTEM_MESSAGE_AUDIENCE = {
   "task.assignment_receipt": "everyone",
   "task.converted_summary": "everyone",
   "task.lifecycle_thread": "everyone",
+  "task.reply_echo": "everyone",
   "onboarding.hosted_recap_wake": "everyone",
   "action_card.result_reply": "everyone",
   "assistant.delegated_receipt": "everyone",
@@ -447,6 +454,7 @@ export const SYSTEM_MESSAGE_PEOPLE_DISPLAY = {
   // Status moves, took / released / assigned-without-mention, the 📌 line,
   // the resource receipt and the "created from this message" label.
   "task.lifecycle_thread": "people-quiet",
+  "task.reply_echo": "people-quiet",
   "onboarding.hosted_recap_wake": "default",
   "action_card.result_reply": "default",
   "assistant.delegated_receipt": "default",

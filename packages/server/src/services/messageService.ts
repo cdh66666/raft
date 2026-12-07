@@ -1237,6 +1237,7 @@ export type SystemMessageInboxFactProducer =
   | "task.assignment_receipt"
   | "task.converted_summary"
   | "task.lifecycle_thread"
+  | "task.reply_echo"
   | "task.deleted_summary"
   | "external_projection.inbound"
   | "slack_bridge.binding_paused"
@@ -12812,6 +12813,24 @@ export async function broadcastAndDeliver(
     const taskId = channel.taskId;
     void touchTaskConversationActivity(taskId).catch((err: unknown) => {
       console.warn("[MessageService] task conversation activity stamp failed", { taskId, error: serializeErrorForLog(err) });
+    });
+    // A reply in the task's own conversation also leaves one short line under the
+    // message the task came from, so the person who asked sees it where they wrote
+    // (taskReplyEcho). After the commit, never awaited, and a failure only logs.
+    const echoed = { id: message.id, content: message.content, messageType: message.messageType };
+    void import("./taskReplyEcho").then(({ postTaskReplyEcho }) => postTaskReplyEcho(
+      channelId,
+      echoed,
+      (threadChannelId, line) => broadcastSystemMessageToLocalSurfaces(io, agentOrchestrator, threadChannelId, line, {
+        inboxFactPolicy: {
+          mode: "record",
+          producer: "task.reply_echo",
+          reason: "a task reply is a collaboration signal for the message the task came from",
+          causalActor: { type: senderType, id: senderId },
+        },
+      }),
+    )).catch((err: unknown) => {
+      console.warn("[MessageService] task reply echo failed", { taskId, error: serializeErrorForLog(err) });
     });
   }
 
