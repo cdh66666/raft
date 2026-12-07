@@ -1,0 +1,51 @@
+// Regression for #7415: joint channels are addable again. Before that fix the
+// shared predicate excluded joint, so the Add Member entry never rendered.
+import { expect, test } from "@playwright/test";
+import { loginViaApi } from "../../fixtures/auth";
+import { waitForSeedState } from "../../fixtures/seedState";
+import { dismissOwnerOnboarding } from "../../fixtures/session";
+import { seedJointChannel } from "../../fixtures/scenario";
+
+test.describe("Joint channel member management", () => {
+  test("joint channel shows a working Add Member entry", async ({ page, request }) => {
+    const seedState = await waitForSeedState();
+    const login = await loginViaApi(request, seedState);
+    await dismissOwnerOnboarding(request, seedState, login.accessToken);
+    const runId = Date.now().toString(36);
+    const auth = (serverId?: string) => ({
+      Authorization: `Bearer ${login.accessToken}`,
+      ...(serverId ? { "X-Server-Id": serverId } : {}),
+    });
+
+    // Real peer server + joint channel with it connected (same shape as
+    // joint-permalink-preview.spec.ts).
+    const targetServerResponse = await request.post(`${seedState.urls.api}/api/servers`, {
+      headers: auth(),
+      data: { name: `ZZ Joint Target ${runId}`, slug: `zz-joint-target-${runId}` },
+    });
+    expect(targetServerResponse.ok(), await targetServerResponse.text()).toBeTruthy();
+    const targetServer = await targetServerResponse.json() as { id: string; slug: string };
+
+    const hostProjection = await seedJointChannel({ hostServerId: seedState.server.id, targetServerId: targetServer.id, name: `zz-joint-add-${runId}` });
+
+    // Guard against a vacuous pass: this must really be a joint channel.
+    expect(hostProjection.type).toBe("joint");
+
+    // Open the joint channel and use the real member-management entry.
+    await page.goto(`/s/${seedState.server.slug}/channel/${hostProjection.id}`);
+    await expect(page.getByPlaceholder(`Message #${hostProjection.name}`)).toBeVisible();
+
+    await page.getByTestId("channel-overflow-trigger").click();
+    await page.getByTestId("channel-overflow-members-entry").click();
+    const addMember = page.getByTestId("member-page-add");
+    await expect(addMember, "joint channel must offer the Add Member entry").toBeVisible();
+
+    await addMember.click();
+    await page.getByPlaceholder("Name").fill(seedState.agent.name);
+    // The agent's candidate row is a ChoiceList checkbox under the Agents
+    // heading (#11067), not a button; the search for its handle ranks it first.
+    await page.getByRole("group", { name: "Agents" }).getByRole("checkbox").first().click();
+    await page.getByTestId("add-member-confirm").click();
+    await expect(page.getByTestId("member-page-count")).toHaveText("2");
+  });
+});

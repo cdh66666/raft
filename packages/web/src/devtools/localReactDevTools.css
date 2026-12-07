@@ -1,0 +1,4 @@
+/* Keep vendor development surfaces below application dialogs/popovers. */
+#react-scan-root { position: relative !important; z-index: var(--z-index-app) !important; }
+#react-scan-toolbar { z-index: var(--z-index-app) !important; }
+body > [data-react-grab] { position: fixed !important; z-index: var(--z-index-app) !important; }
