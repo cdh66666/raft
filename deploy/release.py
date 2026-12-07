@@ -59,12 +59,19 @@ def load_expect(path):
 
 def main():
     parser = argparse.ArgumentParser(description="核对补丁并给出发布参数")
-    parser.add_argument("--check", metavar="SHA_FILE", help="用清单核对每个槽的 SHA-256")
+    parser.add_argument("--check", metavar="SHA_FILE",
+                        default=str(ROOT / "overlays" / "slots" / "SHA256.txt"),
+                        help="清单路径，默认用仓库里的 SHA256.txt")
     parser.add_argument("--slot", help="指定最后一槽，默认用最新的")
     parser.add_argument("--release-id", help="指定 release id，默认按时间生成")
     args = parser.parse_args()
 
-    bad = check(load_expect(args.check))
+    expect = load_expect(args.check)
+    missing = [name for name in SLOTS if name not in expect]
+    if missing:
+        print("manifest missing: " + " ".join(missing))
+        return 1
+    bad = check(expect)
     if bad:
         print(f"check failed: {bad}")
         return 1
