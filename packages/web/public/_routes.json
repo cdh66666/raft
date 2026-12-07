@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "include": [
+    "/.well-known/*",
+    "/assets/*",
+    "/feedback/assets/*",
+    "/desktop-manifest.json",
+    "/artifacts/*",
+    "/s/*",
+    "/join/*",
+    "/external-invite/*",
+    "/sitemap.xml"
+  ],
+  "exclude": []
+}
