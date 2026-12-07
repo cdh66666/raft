@@ -1,0 +1,202 @@
+{
+  "upstream_commit": "da842d0911a58cd58ab7653d394b6f3fc12f6488",
+  "compose": "docker-compose.redacted.yml",
+  "inline_overlays": [
+    {
+      "file": "inline-00.cjs",
+      "sha256": "46854338c7beb6cb87adfb93298bad5d2a8486b7eb7e87f8e68a2f3ae24ef3a1",
+      "bytes": 3011
+    },
+    {
+      "file": "inline-01.cjs",
+      "sha256": "5dcf796ff2d634c3b812ff4e150e2f3dc730d55292d1c0941ec17896dd8940d3",
+      "bytes": 11199
+    },
+    {
+      "file": "inline-02.cjs",
+      "sha256": "5ed8a05b8a77e1504dd0d7f8f8cb02fcdced0e0ea70633baa358dec01956bdd1",
+      "bytes": 8339
+    },
+    {
+      "file": "inline-03.cjs",
+      "sha256": "17c4aadd56aad7bc50d9e8ef08ea978a8d3154f9b36d1055159ac695d51dbf56",
+      "bytes": 3953
+    },
+    {
+      "file": "inline-04.cjs",
+      "sha256": "5c00de9fe2110600242622f0897ca53a7a81f2360113c4d2452a8406a71a7cc6",
+      "bytes": 3086
+    },
+    {
+      "file": "inline-05.cjs",
+      "sha256": "afe5411273cd1fb4b04d2d3f95a00cc12209f985d8ed398c40791f108ea86206",
+      "bytes": 722
+    },
+    {
+      "file": "inline-06.cjs",
+      "sha256": "1b1add7955c6f5b7da9c9991c85eef4799e1f2a6ececbd03fae262ccd6c217aa",
+      "bytes": 7342
+    },
+    {
+      "file": "inline-07.cjs",
+      "sha256": "69bce26fbd27889d664ef2b14d64a283842d5df8242ca43abc43994dafc0db7b",
+      "bytes": 3470
+    },
+    {
+      "file": "inline-08.cjs",
+      "sha256": "c624c9c833dea3ce59a41870337154ed45256ab596bb51e84f9ca81e574eea21",
+      "bytes": 724
+    }
+  ],
+  "remote_overlays": [
+    {
+      "key": "agent-quota-cards-v8.1.1.cjs",
+      "sha256": "789a2e247c93748a920415bdfc426928299585c1ab6ebc83a9f4160e650deae8"
+    },
+    {
+      "key": "floating-decisions-v2.cjs",
+      "sha256": "13ee2fa16d5b4631c91e1493e80efe18cc21051223beb70e8a09272c1ad17682"
+    },
+    {
+      "key": "task-control-center-v1.cjs",
+      "sha256": "b0d02a00ee79d52e8d288f5da8aa739b0cfe5e6c96f22c21674c7c5c5f7b974b"
+    },
+    {
+      "key": "studio-mobile-figure-57e3d615.cjs",
+      "sha256": "57e3d6154ee9c7c501ab9e6d6ca9e1ec3422ae2715ba956f4075f67f7c2d5a71"
+    },
+    {
+      "key": "activity-entry-b7ca2429.cjs",
+      "sha256": "b7ca24293dfa560ada54210bf7f94d9e4984656bbf1c7cc19692b88886d1a3df"
+    },
+    {
+      "key": "agent-quota-refresh-v1.cjs",
+      "sha256": "575ef76e861157d27d67efa7dd3bb159f53428c4096cf337a9873f2ceba28bd2"
+    },
+    {
+      "key": "agent-quota-refresh-v2.cjs",
+      "sha256": "af3ced33930a80f01358018a93a240dddbe74d28109318ac0acd3b4b4bbbb09e"
+    },
+    {
+      "key": "agent-quota-inline-v1.cjs",
+      "sha256": "78e5031a19236c96e4d6888adb8abc122aa744add1cae763cd81eae4d924fe73"
+    },
+    {
+      "key": "agent-quota-inline-v2.cjs",
+      "sha256": "66a3c20d93f08d2eaf8b47631c00672c0c02386d0cfb44a1359fc1a47cd018aa"
+    },
+    {
+      "key": "agent-quota-inline-v3.cjs",
+      "sha256": "406d979bd7bf2c21ec4a0f5650f58aedcb12495c0f21c4409585165c2ed174b4"
+    },
+    {
+      "key": "upload-photo-choice-v1.cjs",
+      "sha256": "22e1cb844a2cb35982b51e834db4afe676393685c8f687a0e54afb4838974215"
+    },
+    {
+      "key": "task-source-oneline-v1.cjs",
+      "sha256": "a5c93b2bb9fcf2ab81598888b9c2846f336c162d9ac1a7615740c54c4affe497"
+    },
+    {
+      "key": "image-perf-bundle-v1.cjs",
+      "sha256": "cea800e5670f6a6bb2c3c2d003de2a202d424925ad439f935cc2977c30bfb0bf"
+    },
+    {
+      "key": "task-reading-0307e55a.cjs",
+      "sha256": "0307e55a2c608301cb75525758f081422b284e631e1aba0fc17c93716b668dc1"
+    },
+    {
+      "key": "center-side-resize-v1.cjs",
+      "sha256": "0a3c434e4d10001534c5463a4485b896ad5fcf6577fd127756ea05121bf7b0ab"
+    },
+    {
+      "key": "task-projects-ee223005.cjs",
+      "sha256": "ee223005e98c56b4ba1ffb52d4cdbfadb19564bd94e83e980f27242424db6c57"
+    },
+    {
+      "key": "task75-originals.cjs",
+      "sha256": "8413792f8bf8978ae03cc404f5680dace1ba56c9c75e5ba1c78d9be56619e950"
+    },
+    {
+      "key": "project-entry-v4.cjs",
+      "sha256": "ece458448a1c35dfc2ba41540f1a9adb9606351e9a4d0ef844ce6becf87b0cac"
+    },
+    {
+      "key": "project-auto-v1.cjs",
+      "sha256": "df5b43b444eff2d4c4c760be7a5a4b18ef428cc9ec9271b889d230dd49a4ee0c"
+    },
+    {
+      "key": "project-auto-v2.cjs",
+      "sha256": "2b717ceb8d68fc3ba3e53712fa736d67e676c2ec836adc035cc721233c01b696"
+    },
+    {
+      "key": "project-auto-v3.cjs",
+      "sha256": "0e9f0b629d89c4519bf63152a11b0dd50eb00988b07cccc72e203407680ad339"
+    },
+    {
+      "key": "project-auto-v4.cjs",
+      "sha256": "7e90bd6d19d862d060064525e3528f72821086fd9bf513013a1056ee521b4097"
+    },
+    {
+      "key": "task-list-default-v1.cjs",
+      "sha256": "30f545694c73964701e99a60c1d41e6a9f03faf7bb324faa20c36fff96685032"
+    },
+    {
+      "key": "agent-quota-inline-v4.cjs",
+      "sha256": "c3cbf8ca83ee8f5a355060ddacaf4de99f2fa5995798d7fa8b0edfbb38bf38d3"
+    },
+    {
+      "key": "center-hide-v1.cjs",
+      "sha256": "d409738ceb85b42161298b4202fb6b38f933a61f9c63275b7b1678179639e0bf"
+    },
+    {
+      "key": "task-detail-native-v1.cjs",
+      "sha256": "ee19ab360f33e35f3941fdb344652d4073c94f5bbb775ee74a5ba6152293c627"
+    },
+    {
+      "key": "member-group-v2.1.cjs",
+      "sha256": "f9c9dcf1d4626f97e71d9191f54fee365d337eabfa00980e3a439a853ce619af"
+    },
+    {
+      "key": "task-title-bar-v2.cjs",
+      "sha256": "18735dac41a439807e01ee4a7981c6008ac8e9d0f783c4dae83e28b5520c6529"
+    },
+    {
+      "key": "login-slim-v2.2.cjs",
+      "sha256": "2dcab2e81a485d746e9137d9063982e1669a62c017ca00de3e9e68d153c8106f"
+    },
+    {
+      "key": "favicon-small-v1.cjs",
+      "sha256": "949b206b489b57c913082db1db00fbeb169b909218c23642c49eae51d1447f34"
+    },
+    {
+      "key": "restore-voice-v6-appboot.cjs",
+      "sha256": "00407bc3cc73f9d20047d7d1e51f44b77480625e14e3f5be985e704ee95320b9"
+    },
+    {
+      "key": "voice-input-v7-64.cjs",
+      "sha256": "e70ed3475273f24ced2200d1f51d07c9f963f9177df5e5129fe5d6f036a6a070"
+    },
+    {
+      "key": "task65l.cjs",
+      "sha256": "6ed41b52a648b879371873c49633f52e3c10f3aae7349f09a3e7febbc500f48f"
+    },
+    {
+      "key": "agent-quota-stale-v1.cjs",
+      "sha256": "443dcc97fb88c91b5898821b6a09b37808f13907f7f54505f65b34190d908f98"
+    },
+    {
+      "key": "member-group-v2.4.cjs",
+      "sha256": "3cdff63f17795990dd1f74a3d651c04f466d68876b48871af81a3baf78714b97"
+    },
+    {
+      "key": "web-update-prompt-v71.cjs",
+      "sha256": "e41becedf20ff7d7d9e030022155f0ee2c19adde1048c57bbb531e16cd2b5440"
+    },
+    {
+      "key": "task77e.cjs",
+      "sha256": "95a6feba0a30ab43cb0150142958f1a1d2a12b8de12354ca5f2f75086bfc413c"
+    }
+  ],
+  "live_release": "raft-20261207-031145"
+}
