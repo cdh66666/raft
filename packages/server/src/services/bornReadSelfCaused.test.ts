@@ -333,6 +333,8 @@ const CHANNEL_BORN_READ_PRODUCERS: readonly RequiresCausalActorProducer[] = [
   "task.created_summary",
   "task.assignment_receipt",
   "task.converted_summary",
+  // A task reply echoed under the message it came from: born-read for whoever replied.
+  "task.reply_echo",
   // A hosted Cindy's Day-2 recap wake: born-read for the owner (causal actor), unread for the rest.
   "onboarding.hosted_recap_wake",
 ];

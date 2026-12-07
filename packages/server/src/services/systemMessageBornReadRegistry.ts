@@ -90,6 +90,9 @@ export const SYSTEM_MESSAGE_BORN_READ_CLASSIFICATION = {
   // recorded for the thread audience, born-read for the actor who moved the task.
   // Product ruling #9 (Tenny): born-read, not skip.
   "task.lifecycle_thread": "born-read",
+  // A chat reply in a task's own conversation leaves one short line under the
+  // message the task came from (taskReplyEcho). Born-read for whoever replied.
+  "task.reply_echo": "born-read",
   // A hosted Cindy's Day-2 recap wake (the server fires it, no Computer):
   // unread for her, born-read for the owner whose thread it lands in.
   "onboarding.hosted_recap_wake": "born-read",
@@ -205,6 +208,8 @@ export const SYSTEM_MESSAGE_NOTIFICATION_EVENT = {
   "task.assignment_receipt": "task_assigned",
   "task.converted_summary": "none",
   "task.lifecycle_thread": "task_status",
+  // Unread where the request was made; no push of its own.
+  "task.reply_echo": "none",
   "onboarding.hosted_recap_wake": "none",
   "action_card.result_reply": "none",
   "assistant.delegated_receipt": "none",
