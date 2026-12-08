@@ -1,0 +1,7 @@
+{
+  "raft": {
+    "site": "https://raft.donghao.diy",
+    "apiOrigin": "https://raft-api-9bd2d9-89-106-64-116.sslip.io",
+    "apiHealth": "https://raft-api-9bd2d9-89-106-64-116.sslip.io/health"
+  }
+}
