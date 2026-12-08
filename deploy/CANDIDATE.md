@@ -44,3 +44,11 @@ docker images --digests | grep raft-selfhost-server
 ## 验收
 - 发布探针：页面、`version.json`、API 401、同源 `/api` 200。
 - 功能验收：Raft 任务 #55/#91/#50/#83 的 Judith/Noah 记录；#91 真实会话待验。
+
+## 隔离构建回执（2026-12-08）
+- 干净检出：`git clone --depth 1 --branch candidate/live-20261208`，HEAD `82aa254fb25d6b24684b63e33f897b62c9ba2614`。
+- 依赖：**复用**同一 lockfile 已安装的 node_modules（未在克隆内重跑 `pnpm install`；lockfile 与 da842d09 一致）。若要完全冷装，执行 `pnpm install --frozen-lockfile` 后重复同样命令。
+- Web 构建：命令与环境见上（release id `raft-20261208-201056`，`VITE_COMMIT_SHA=82aa254f…`），`vite build` + `render-boot-shell` 均成功。
+- 产物：`dist/version.json` = `raft-20261208-201056`；dist zip 8,210,655 字节，SHA-256 `f60968895c555d957d3a00badd4480c78646cc68c973e3903f7c514e89fcbf9a`。
+- Server overlay：在**干净 da842d09** 副本上两轮幂等（applied 1→0）验证通过；其目标是 `raft-selfhost-server:da842d09` 镜像源码，不是已展开 Web 补丁的候选树（该树 shared 已含 Web 侧 `statusText` 类型，仅供 Web 构建）。
+- 宿主 digest：待有 Docker 权限的人按上面的三条命令执行后回填到 PR。
