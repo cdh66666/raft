@@ -1,0 +1,2 @@
+# 补丁按字节核对，检出时不能改换行。
+deploy/overlays/**/*.cjs text eol=lf
