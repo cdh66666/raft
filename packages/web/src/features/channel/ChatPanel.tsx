@@ -58,6 +58,7 @@ import type {
   Message,
 } from "../../store/messageStore";
 import { isRemovedAppBot, useAgentStore } from "../../store/agentStore";
+import { useInboxStore } from "../../store/inboxStore";
 import { useServerStore } from "../../store/serverStore";
 import { PLAN_CONFIG, getEffectiveLimits } from "@botiverse/raft-shared";
 import type { ServerPlan } from "@botiverse/raft-shared";
@@ -114,6 +115,7 @@ import ChannelOverflowMenu from "../../components/channel/ChannelOverflowMenu";
 import { prepareChannelDetailsOpen } from "../../components/channel/channelDetails";
 import { RowExpandAction } from "../../components/layout/RowExpandAction";
 import PanelHeader from "../../components/ui/PanelHeader";
+import { CenterHeaderTrigger } from '../../components/task/controlCenter/CenterWorkspaceSlot';
 import EmptyState from "../../components/ui/EmptyState";
 import { useLocation } from "react-router-dom";
 import MessageLinkUnavailable from "../../components/deeplinks/MessageLinkUnavailable";
@@ -138,6 +140,7 @@ import { touchDragRegion } from "../../utils/touchDragRegion";
 import { useShortcut } from "../shortcuts/useShortcut";
 import ThreadPanelSystemMessageGroupDisclosure from "../../components/message/ThreadPanelSystemMessageGroupDisclosure";
 import { buildSystemMessageRenderStates, foldedSystemMessageIds } from "../../components/message/systemMessageGrouping";
+import { messageTasksAllResolved, resolvedMessageLine } from "../../components/message/resolvedMessageFold";
 import { followedByFor, useStableMessageGrouping } from "../../components/message/messageGrouping";
 import { DateDivider } from "../../components/message/DateDivider";
 import { useTimeFormatter } from "../../hooks/useTimeFormatter";
@@ -275,6 +278,27 @@ export function ChatPanel({
   useReadReceiptHydrate(channelFirstPageSettled ? channel : null);
   const messageRenderScope = useContext(ChatPanelMessageRenderScope);
   const messages = useMessageStore((s) => selectChannelMessageBucket(s, channelId));
+  // Messages that arrived before this visit read as unread: a tinted row with
+  // a left rule, taken once on entry (the read receipt clears the inbox row
+  // immediately, which must not erase the highlight under the reader).
+  const inboxFirstUnreadId = useInboxStore((s) => {
+    if (!channelId) return null;
+    const row = s.items.find((item) =>
+      (item.kind === "channel" || item.kind === "dm") && item.channelId === channelId);
+    if (!row || row.kind === "thread" || row.kind === "object" || row.kind === "mention_action") return null;
+    return row.unreadCount > 0 ? row.firstUnreadMessageId : null;
+  });
+  const [unreadAnchor, setUnreadAnchor] = useState<{ channelId: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!channelId) { setUnreadAnchor(null); return; }
+    if (unreadAnchor?.channelId === channelId) return;
+    setUnreadAnchor(inboxFirstUnreadId ? { channelId, id: inboxFirstUnreadId } : null);
+  }, [channelId, inboxFirstUnreadId, unreadAnchor?.channelId]);
+  const unreadAnchorId = unreadAnchor?.channelId === channelId ? unreadAnchor.id : null;
+  const unreadFromIndex = useMemo(
+    () => (unreadAnchorId ? messages.findIndex((message) => message.id === unreadAnchorId) : -1),
+    [messages, unreadAnchorId],
+  );
   const channelWindowMeta = useMessageStore((s) => selectChannelWindowMeta(s, channelId));
   const {
     loading,
@@ -597,6 +621,7 @@ export function ChatPanel({
   const [newMessageCount, setNewMessageCount] = useState(0);
   const [atBottom, setAtBottom] = useState(true);
   const [expandedSystemMessageGroups, setExpandedSystemMessageGroups] = useState<Set<string>>(() => new Set());
+  const [expandedResolvedMessageIds, setExpandedResolvedMessageIds] = useState<Set<string>>(() => new Set());
   const timelineRef = useRef<MessageTimelineHandle>(null);
   const isNearBottomRef = useRef(true);
   const prevMessageCountRef = useRef(0);
@@ -1223,6 +1248,14 @@ export function ChatPanel({
       return next;
     });
   }, []);
+  const toggleResolvedMessage = useCallback((messageId: string) => {
+    setExpandedResolvedMessageIds((current) => {
+      const next = new Set(current);
+      if (next.has(messageId)) next.delete(messageId);
+      else next.add(messageId);
+      return next;
+    });
+  }, []);
   // Thread jump pill: scroll the chat to a parent message and flash it. A loaded
   // message only needs the highlight (its effect scrolls); otherwise load the
   // context window around it, which sets the same highlight.
@@ -1326,13 +1359,47 @@ export function ChatPanel({
 
     const groupState = messageGrouping.get(msg.id);
     const followedBy = followedByFor(messages, index, messageGrouping);
+    // A chat line whose tasks are all finished collapses to one line. A jump
+    // to that message keeps it open. Messages with no task stay as they are.
+    const foldResolved = channelTasksLoaded
+      && (msg.messageType ?? "chat") === "chat"
+      && msg.id !== locatedMessageId
+      && messageTasksAllResolved(tasksByMessageId.get(msg.id));
+    const resolvedExpanded = expandedResolvedMessageIds.has(msg.id);
+    const messageItem = (
+      <MessageItem
+        message={msg}
+        linkedTask={taskByMessageId.get(msg.id)}
+        linkedTasks={taskListsByMessageId.get(msg.id)}
+        mentionMap={mentionMap}
+        channels={channels}
+        previewSenderAgent={msg.senderType === "agent" ? agentById.get(msg.senderId) : undefined}
+        previewSenderMember={msg.senderType === "user" ? memberById.get(msg.senderId) : undefined}
+        channelParticipantAgentsById={agentById}
+        channelParticipantMembersById={memberById}
+        channelParticipantExternalsById={externalById}
+        threadSummary={threadSummaries[msg.id]}
+        parentChannelId={channel?.id || ""}
+        mentionComposerChannelId={channel?.id ?? msg.channelId}
+        onBeforeOpenThread={preserveChannelAnchorForThreadOpen}
+        onOpenThread={onOpenThread}
+        onOpenProfile={onOpenProfile}
+        canReact={canReactInChannel}
+        groupState={groupState}
+        followedBy={followedBy}
+        showDmReadStatus={msg.id === dmReadStatusMessageId}
+        located={msg.id === locatedMessageId}
+      />
+    );
     return wrapMessageRender(
       <>
         {/* Under the history paywall, the first day of the window also says
             that the last 30 days start here. */}
         {groupState?.showDayDivider && <DateDivider createdAt={msg.createdAt} recentHistory={index === 0 && topHistoryState === "history_limited"} />}
         <div
-          className={TIMELINE_ROW_INSET}
+          className={unreadFromIndex >= 0 && index >= unreadFromIndex ? `${TIMELINE_ROW_INSET} border-l-2 border-line-strong bg-fill-subtle` : TIMELINE_ROW_INSET}
+          data-unread={unreadFromIndex >= 0 && index >= unreadFromIndex ? "" : undefined}
+          data-resolved-fold={foldResolved ? "" : undefined}
           // `overflow: clip visible` keeps the horizontal clip (wide code /
           // attachments can't blow out the column) while letting the hover
           // toolbar overflow upward to ride on the message's top border.
@@ -1341,33 +1408,20 @@ export function ChatPanel({
           // forces the vertical clip. See MessageItem hover toolbar.
           style={{ contain: "layout style", overflow: "clip visible" }}
         >
-          <MessageItem
-            message={msg}
-            linkedTask={taskByMessageId.get(msg.id)}
-            linkedTasks={taskListsByMessageId.get(msg.id)}
-            mentionMap={mentionMap}
-            channels={channels}
-            previewSenderAgent={msg.senderType === "agent" ? agentById.get(msg.senderId) : undefined}
-            previewSenderMember={msg.senderType === "user" ? memberById.get(msg.senderId) : undefined}
-            channelParticipantAgentsById={agentById}
-            channelParticipantMembersById={memberById}
-            channelParticipantExternalsById={externalById}
-            threadSummary={threadSummaries[msg.id]}
-            parentChannelId={channel?.id || ""}
-            mentionComposerChannelId={channel?.id ?? msg.channelId}
-            onBeforeOpenThread={preserveChannelAnchorForThreadOpen}
-            onOpenThread={onOpenThread}
-            onOpenProfile={onOpenProfile}
-            canReact={canReactInChannel}
-            groupState={groupState}
-            followedBy={followedBy}
-            showDmReadStatus={msg.id === dmReadStatusMessageId}
-            located={msg.id === locatedMessageId}
-          />
+          {foldResolved ? (
+            <ThreadPanelSystemMessageGroupDisclosure
+              summary={resolvedMessageLine(msg.content)}
+              expanded={resolvedExpanded}
+              groupId={msg.id}
+              onToggleGroup={toggleResolvedMessage}
+            >
+              {resolvedExpanded ? messageItem : null}
+            </ThreadPanelSystemMessageGroupDisclosure>
+          ) : messageItem}
         </div>
       </>
     );
-  }, [agentById, canReactInChannel, channel?.id, channelId, channels, dmReadStatusMessageId, topHistoryState, expandedSystemMessageGroups, externalById, locatedMessageId, memberById, mentionMap, messageRenderScope, messages, messageGrouping, onOpenProfile, onOpenThread, preserveChannelAnchorForThreadOpen, systemMessageRenderStates, taskByMessageId, taskListsByMessageId, threadSummaries, toggleSystemMessageGroup]);
+  }, [agentById, canReactInChannel, channel?.id, channelId, channelTasksLoaded, channels, dmReadStatusMessageId, topHistoryState, expandedResolvedMessageIds, expandedSystemMessageGroups, externalById, locatedMessageId, memberById, mentionMap, messageRenderScope, messages, messageGrouping, onOpenProfile, onOpenThread, preserveChannelAnchorForThreadOpen, systemMessageRenderStates, taskByMessageId, taskListsByMessageId, tasksByMessageId, threadSummaries, toggleResolvedMessage, toggleSystemMessageGroup]);
 
   // The list's one leading row: the history boundary (with the context-jump
   // banners). Keyed by its variant, so it is a row of the timeline like the
@@ -1910,7 +1964,7 @@ export function ChatPanel({
           ) : undefined
         }
         // The conversation's Expand (#189 rule 5) last: it has no Close.
-        actions={<>{channelHeaderActions}<RowExpandAction region="conversation" /></>}
+        actions={<>{channelHeaderActions}<CenterHeaderTrigger/><RowExpandAction region="conversation" /></>}
       />
       )}
 

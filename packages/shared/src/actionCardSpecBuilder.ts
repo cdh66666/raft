@@ -26,7 +26,7 @@ import type {
   SeatsAddAction, SeatsAddPurpose, StoredActionCardAction,
 } from "./actionCards";
 import {
-  actionCardRawText, actionCardSpecIssues, parseActionCardSpec,
+  ACTION_CARD_PHOTO_LIMITS, actionCardRawText, actionCardSpecIssues, parseActionCardSpec, type ActionCardSpecImage,
   type ActionCardSpecAction, type ActionCardSpecCard, type ActionCardSpecElement,
   type ActionCardFormPlacement, type ActionCardSpecEntityRef, type ActionCardSpecField, type ActionCardSpecForm, type ActionCardSpecFormStep, type ActionCardSpecIcon, type ActionCardSpecIssue,
   type ActionCardSpecMsg, type ActionCardSpecTree,
@@ -243,7 +243,7 @@ const agentField = (agent: ActionCardSpecEntityRef | string) =>
 const CONNECT_MCP_TITLE = "actionCard.title.connectMcp";
 
 type Of<T extends ActionCardAction["type"]> = Extract<ActionCardAction, { type: T }>;
-interface Built { icon: ActionCardSpecIcon; title: ActionCardSpecMsg; body: MaybePart[] }
+interface Built { icon: ActionCardSpecIcon; title: ActionCardSpecMsg; image?: ActionCardSpecImage; body: MaybePart[] }
 
 function channelCreate(action: Of<"channel:create">, names?: ActionCardSpecNames): Built {
   return {
@@ -948,9 +948,11 @@ function questionAsk(action: QuestionAskAction, ctx: ActionCardSpecBuildContext)
   const count = action.questions.length;
   // Answered: the result pairs each question with its answer (spec §2.4), so the body no longer lists them.
   const answered = ctx.result?.kind === "question-answers";
+  const image = action.image ? { attachmentId: action.image.attachmentId, ...(raw(action.image.alt) ? { alt: raw(action.image.alt)! } : {}) } : undefined;
   return {
     icon: "message",
     title: actionCardPluralMsg("actionCard.question.title", "count", count),
+    ...(image ? { image } : {}),
     body: [
       group("properties", [
         ...questionForField(action, ctx.names),
@@ -980,6 +982,15 @@ function questionField(question: QuestionAskQuestion): ActionCardSpecField {
     ...(question.description ? { description: actionCardRawText(question.description) } : {}),
     required: question.required,
   };
+  if (question.kind === "photo") {
+    return {
+      type: "Photo",
+      ...common,
+      maxItems: question.maxItems ?? ACTION_CARD_PHOTO_LIMITS.defaultMaxItems,
+      maxBytes: question.maxBytes ?? ACTION_CARD_PHOTO_LIMITS.defaultMaxBytes,
+      accept: question.accept ? [...question.accept] : [...ACTION_CARD_PHOTO_LIMITS.defaultAccept],
+    };
+  }
   if (question.kind === "text") {
     const maxLength = question.maxLength ?? 1000;
     return question.multiline === false
@@ -1033,7 +1044,7 @@ export function questionAskPlacement(action: Pick<QuestionAskAction, "questions"
   const columns = (text: string) => Array.from(text).reduce((sum, char) => sum + searchSnippetCharWidth(char.codePointAt(0)!), 0);
   const inline = action.pages === undefined
     && action.questions.length <= QUESTION_ASK_INLINE_LIMITS.questions
-    && action.questions.every((question) => question.kind !== "text"
+    && action.questions.every((question) => question.kind !== "text" && question.kind !== "photo"
       && (question.options ?? []).every((option) => columns(option.label) <= QUESTION_ASK_INLINE_LIMITS.optionLabelColumns));
   return inline ? "inline" : "sheet";
 }
@@ -1072,6 +1083,7 @@ function questionAnswerValue(question: QuestionAskQuestion | undefined, answer: 
   // the whole answer is in metadata.result and the reply to the agent. Options and Other share the length.
   const shown = (text: string, max: number = QUESTION_ASK_LIMITS.shownAnswer) => plainActionCardText(text.replace(LONE_SURROGATES, ""), max) || "…";
   if (answer.kind === "text") return answer.text.trim() ? { value: shown(answer.text) } : { value: actionCardMsg("actionCard.question.skipped"), muted: true };
+  if (answer.kind === "photo") return answer.photos.length > 0 ? { value: shown(answer.photos.map((p) => p.filename || p.attachmentId).join(", ")) } : { value: actionCardMsg("actionCard.question.skipped"), muted: true };
   const labelOf = (value: string) => question?.options?.find((option) => option.value === value)?.label ?? value;
   const choices = answer.selected.map(labelOf).join(", ");
   const own = answer.other?.trim() ? answer.other : undefined;
@@ -1211,6 +1223,8 @@ function worstAnswer(question: QuestionAskQuestion): ActionCardQuestionAnswer {
   const candidates: ActionCardQuestionAnswer[] = question.required ? [] : [{ kind: "skipped" }];
   if (question.kind === "text") {
     candidates.push({ kind: "text", text: own });
+  } else if (question.kind === "photo") {
+    candidates.push({ kind: "photo", photos: Array.from({ length: Math.min(question.maxItems ?? 1, 4) }, () => ({ attachmentId: WORST_ID, filename: "photo.jpg", mimeType: "image/jpeg", size: 1024 })) });
   } else {
     const values = (question.options ?? []).map((option) => option.value);
     // A confirm offers no Other…: its one option is all it can be answered with.
@@ -1537,6 +1551,7 @@ export function buildActionCardSpec(action: StoredActionCardAction, ctx: ActionC
     catalog: "action-card.v1",
     icon: built.icon,
     title: built.title,
+    ...(built.image ? { image: built.image } : {}),
     spec: tree(built.body),
     ...(result ? { result: tree(result) } : {}),
   };

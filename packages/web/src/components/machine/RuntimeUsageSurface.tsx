@@ -43,7 +43,7 @@ import type { RuntimeUpgradeState } from "../../features/computer/runtimeUpgrade
 export type SurfaceRefreshState = RuntimeAccountUsageRefreshResult["state"] | "idle" | "requesting" | "unconfirmed";
 
 /** `onCredits`: the account runs on credits once a window is used up (`usageOnCredits`); a full bar that says so. */
-function UsageWindowMeter({ window, onCredits }: { window: RuntimeAccountUsageWindow; onCredits: boolean }) {
+function UsageWindowMeter({ window, onCredits, showRemaining = false }: { window: RuntimeAccountUsageWindow; onCredits: boolean; showRemaining?: boolean }) {
   const { formatMessage, locale } = useIntl();
   // Used up by the provider's word or the ratio itself, not by rounding: a
   // window with 0.4% left reads "100% used" (rounded), as the bulk dialog
@@ -51,6 +51,8 @@ function UsageWindowMeter({ window, onCredits }: { window: RuntimeAccountUsageWi
   const usedUp = window.status === "limit_reached" || (window.usedRatio ?? 0) >= 1;
   const used = usedUp ? 100 : (window.usedRatio ?? 0) * 100;
   const percentUsed = runtimeUsagePercentUsed(window.usedRatio ?? 0);
+  // The rack's hover card: what is LEFT, over a bar filled by it.
+  const percentLeft = Math.max(0, 100 - percentUsed);
   // Counted as the rack's cell counts it (rackReset: down, to the largest unit); one already passed says how long ago (usageResetText).
   const reset = window.resetsAt
     ? usageResetText(window.resetsAt, locale, currentTimeMs()) ?? formatMessage({ id: "machine.runtimeUsage.later" })
@@ -59,11 +61,13 @@ function UsageWindowMeter({ window, onCredits }: { window: RuntimeAccountUsageWi
     ? reset === null
       ? formatMessage({ id: onCredits ? "machine.runtimeUsage.windowUsedUpOnCreditsResetUnavailable" : "machine.runtimeUsage.windowUsedUpResetUnavailable" })
       : formatMessage({ id: onCredits ? "machine.runtimeUsage.windowUsedUpOnCredits" : "machine.runtimeUsage.windowUsedUp" }, { reset })
-    : reset === null
-      ? formatMessage({ id: "machine.rack.percentUsed" }, { percent: percentUsed })
-      : formatMessage({ id: "machine.runtimeUsage.windowUsed" }, { percent: percentUsed, reset });
+    : showRemaining
+      ? reset === null ? `剩余 ${percentLeft}%` : `剩余 ${percentLeft}% · ${reset}`
+      : reset === null
+        ? formatMessage({ id: "machine.rack.percentUsed" }, { percent: percentUsed })
+        : formatMessage({ id: "machine.runtimeUsage.windowUsed" }, { percent: percentUsed, reset });
   return (
-    <Meter used={used} valueText={valueText} size="sm">
+    <Meter used={showRemaining ? percentLeft : used} warnAt={showRemaining ? 2 : undefined} valueText={valueText} size="sm">
       <MeterHeader>
         <MeterLabel>{runtimeUsageWindowLabel(window, formatMessage)}</MeterLabel>
         <MeterValue />
@@ -107,6 +111,7 @@ export function RuntimeUsageContents({
   accountMenu,
   accountActions,
   footerAction,
+  showRemaining = false,
 }: {
   result: RuntimeAccountUsageReadResult | null;
   loading: boolean;
@@ -119,6 +124,8 @@ export function RuntimeUsageContents({
   accountActions?: ReactNode;
   /** Beside "Updated …" (Refresh); also drawn when there is nothing read yet. */
   footerAction?: ReactNode;
+  /** Read the window meters as what is LEFT (the Computers page's rack hover). */
+  showRemaining?: boolean;
 }) {
   const { formatMessage, locale } = useIntl();
   const bare = (body: ReactNode) => (
@@ -176,7 +183,12 @@ export function RuntimeUsageContents({
           // Not read this time, read again later (Kimi's token awaiting refresh): no error.
           const notReadYet = account.parseErrorCode === RUNTIME_ACCOUNT_USAGE_TEMPORARILY_UNAVAILABLE_CODE;
           // A model or group used up while the account runs others, or every group used up (`modelLimitChip`).
-          const modelChip = health === "ok" && !notReadYet ? modelLimitChip(account) : null;
+          // The Computers page shows Gemini alone, so an exhausted Claude/GPT
+          // group must not put the chip on a Gemini reading: judge the chip on
+          // the Gemini-scoped windows when the account reports any.
+          const geminiWindows = account.windows.filter((window) => window.scope?.kind === "models" && /gemini/i.test(window.scope.name ?? ""));
+          const chipAccount = geminiWindows.length > 0 ? { ...account, windows: geminiWindows } : account;
+          const modelChip = health === "ok" && !notReadYet ? modelLimitChip(chipAccount) : null;
           const badgeOk = health === "ok" && !notReadYet && modelChip === null;
           // Why an unsupported account has no reading (OAR's reason), when the Computer said.
           const unsupportedLabel = health === "unsupported" ? unsupportedReasonBadgeId(account.unsupportedReason) : null;
@@ -223,7 +235,7 @@ export function RuntimeUsageContents({
               ) : (
                 <div className="mt-3 stack-y-3">
                   {/* Claude's OAuth apps' window (third-party apps' use) is never listed. */}
-                  {account.windows.filter((window) => !isClaudeOAuthAppsWindow(window)).map((window) => window.status === "parse_unavailable" ? (
+                  {account.windows.filter((window) => !isClaudeOAuthAppsWindow(window) && /gemini/i.test(`${(window.scope && window.scope.kind !== "account") ? window.scope.name : ""} ${window.label ?? ""}`)).map((window) => window.status === "parse_unavailable" ? (
                     <div key={window.id} className="flex flex-col gap-0.5 text-footnote sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                       <span className="font-semibold text-foreground">{window.label}</span>
                       <span className="text-warning-strong">{formatMessage({ id: "machine.runtimeUsage.parseUnavailable" })}</span>
@@ -232,7 +244,7 @@ export function RuntimeUsageContents({
                     // Raft DS Meter (raft-ui 0.50): what is used, filling as
                     // it is used; cyan, orange from 80% used, a full orange
                     // bar when used up.
-                    <UsageWindowMeter key={window.id} window={window} onCredits={onCredits} />
+                    <UsageWindowMeter key={window.id} window={window} onCredits={onCredits} showRemaining={showRemaining} />
                   ))}
                 </div>
               )}
@@ -578,6 +590,7 @@ export function RuntimeUsageSurface({
   claudeLimitReset = null,
   note,
   readiness = null,
+  showRemaining = false,
 }: {
   /**
    * #proj-raft-computer:#68: this runtime's readiness on the Computer
@@ -585,6 +598,8 @@ export function RuntimeUsageSurface({
    * can't work, what is stuck leads the card; usage stays below as detail.
    */
   readiness?: Readiness | null;
+  /** Read the window meters as what is LEFT (the Computers page's rack hover). */
+  showRemaining?: boolean;
   auth: SurfaceAuth | null;
   claudeLimitReset?: SurfaceClaudeLimitReset | null;
   /** Null when there is no reset to use, or the viewer may not act on this Computer's runtimes. */
@@ -757,6 +772,7 @@ export function RuntimeUsageSurface({
             accountMenu={accountMenu}
             accountActions={usageShowsAccount ? accountActions : null}
             footerAction={refreshButton}
+            showRemaining={showRemaining}
           />
           {/* No own account drawn (nothing read yet): the limit and sign-in actions under the usage. */}
           {(!usageShowsAccount && accountActions) || authAction ? (

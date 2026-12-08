@@ -65,7 +65,7 @@ export const ACTION_CARD_SPEC_CATALOG = "action-card.v1";
 export const ACTION_CARD_SPEC_CAPABILITIES = [
   "card.v1", "confirm.v1", "form.v1",
   "field.text_input", "field.text_area", "field.select", "field.toggle", "field.member_picker", "field.channel_picker", "field.agent_picker",
-  "field.choice",
+  "field.choice", "field.photo",
   "intent.create_channel", "intent.add_members", "intent.create_agent", "intent.feedback_form", "intent.upgrade_dialog",
   "intent.feedback_ticket", "intent.add_seats", "intent.migrate_agent",
 ] as const;
@@ -99,7 +99,7 @@ export type ActionCardSpecIntent = typeof ACTION_CARD_SPEC_INTENTS[number];
  */
 export const ACTION_CARD_SPEC_RESULT_INTENTS = ["feedback_ticket"] as const satisfies readonly ActionCardSpecIntent[];
 
-export const ACTION_CARD_SPEC_FIELD_TYPES = ["TextInput", "TextArea", "Select", "Toggle", "MemberPicker", "ChannelPicker", "AgentPicker", "Choice"] as const;
+export const ACTION_CARD_SPEC_FIELD_TYPES = ["TextInput", "TextArea", "Select", "Toggle", "MemberPicker", "ChannelPicker", "AgentPicker", "Choice", "Photo"] as const;
 export type ActionCardSpecFieldType = typeof ACTION_CARD_SPEC_FIELD_TYPES[number];
 export const ACTION_CARD_SPEC_FIELD_CAPABILITIES: Readonly<Record<ActionCardSpecFieldType, ActionCardSpecCapability>> = {
   TextInput: "field.text_input",
@@ -110,6 +110,7 @@ export const ACTION_CARD_SPEC_FIELD_CAPABILITIES: Readonly<Record<ActionCardSpec
   ChannelPicker: "field.channel_picker",
   AgentPicker: "field.agent_picker",
   Choice: "field.choice",
+  Photo: "field.photo",
 };
 
 /**
@@ -316,7 +317,26 @@ export type ActionCardSpecField =
   | ActionCardSpecPickerCommon & { type: "MemberPicker"; kinds: ["human"] | ["agent"] | ["human", "agent"]; scope: "server" | "channel" }
   | ActionCardSpecPickerCommon & { type: "ChannelPicker"; scope: "joined" | "visible" }
   | ActionCardSpecPickerCommon & { type: "AgentPicker" }
-  | ActionCardSpecChoiceField;
+  | ActionCardSpecChoiceField
+  | ActionCardSpecPhotoField;
+
+export const ACTION_CARD_PHOTO_LIMITS = {
+  defaultMaxItems: 1,
+  maxItems: 4,
+  defaultMaxBytes: 10 * 1024 * 1024,
+  maxBytes: 20 * 1024 * 1024,
+  defaultAccept: ["image/jpeg", "image/png", "image/webp", "image/gif"] as const,
+} as const;
+export interface ActionCardSpecImage { attachmentId: string; alt?: ActionCardSpecMsg }
+export interface ActionCardPhotoItem { attachmentId: string; filename?: string; mimeType?: string; size?: number }
+export interface ActionCardPhotoValue { photos: ActionCardPhotoItem[] }
+export type ActionCardSpecPhotoField = ActionCardSpecFieldCommon & {
+  type: "Photo";
+  required?: boolean;
+  maxItems?: number;
+  maxBytes?: number;
+  accept?: string[];
+};
 /** A Choice option (schemaVersion 8): `label` and `description` are Msgs; an agent's text is the raw Msg (actionCardRawText). */
 export interface ActionCardSpecChoiceOption { value: string; label: ActionCardSpecMsg; description?: ActionCardSpecMsg }
 /**
@@ -387,6 +407,8 @@ export interface ActionCardSpecCardOf<A, F> {
   icon?: ActionCardSpecIcon;
   /** The frame paints icon + title as the header. */
   title: ActionCardSpecMsg;
+  /** Optional card guide image rendered under the header. */
+  image?: ActionCardSpecImage;
   /** The card body. */
   spec: ActionCardSpecTree<A>;
   confirms?: Record<string, ActionCardSpecConfirm>;
@@ -736,6 +758,14 @@ function actionCardSpecSchema(mode: ActionCardSpecParseMode) {
       other: object({ label: msg(40), description: msg(120).optional(), placeholder: msg(120).optional(), maxLength: z.number().int().min(1).max(ACTION_CARD_CHOICE_OTHER_MAX_LENGTH) }).optional(),
       default: object({ selected: z.array(z.string()).max(ACTION_CARD_SPEC_LIMITS.maxOptions), other: z.string().optional() }).optional() })
       .superRefine(checkChoice),
+    object({
+      type: z.literal("Photo"),
+      ...common,
+      required,
+      maxItems: z.number().int().min(1).max(ACTION_CARD_PHOTO_LIMITS.maxItems).optional(),
+      maxBytes: z.number().int().min(1).max(ACTION_CARD_PHOTO_LIMITS.maxBytes).optional(),
+      accept: z.array(z.string().regex(/^image\/[a-z0-9.+-]+$/i)).min(1).max(10).optional(),
+    }),
   ]);
   const unsupportedField = z.looseObject({ type: z.string().regex(FIELD_TYPE_NAME).refine((type) => !FIELD_TYPES.includes(type)), name: fieldName })
     .transform((field): ActionCardSpecUnsupportedField => ({ type: "unsupported", originalType: field.type, name: field.name }));
@@ -778,6 +808,7 @@ function actionCardSpecSchema(mode: ActionCardSpecParseMode) {
     catalog: z.literal(ACTION_CARD_SPEC_CATALOG),
     icon: read ? z.string().optional() : z.enum(ACTION_CARD_SPEC_ICONS).optional(),
     title: msg(80),
+    image: object({ attachmentId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), alt: msg(200).optional() }).optional(),
     spec: tree("spec"),
     confirms: record(actionId, confirm, ACTION_CARD_SPEC_LIMITS.maxConfirms).optional(),
     forms: record(actionId, form, ACTION_CARD_SPEC_LIMITS.maxForms).optional(),
@@ -994,7 +1025,7 @@ export function stripActionCardSpec(card: ActionCardSpecReadCard, capabilities: 
 // ---------------------------------------------------------------------------
 // Forms: submission, value checks and errors (S2 serves them).
 
-export type ActionCardFormValue = string | boolean | string[] | ActionCardChoiceValue;
+export type ActionCardFormValue = string | boolean | string[] | ActionCardChoiceValue | ActionCardPhotoValue;
 /** `form` on POST /api/actions/:messageId/execute: the form's id and a value per field name (pickers: ids; a Choice: ActionCardChoiceValue). */
 export interface ActionCardFormSubmission { id: string; values: Record<string, ActionCardFormValue> }
 
@@ -1115,6 +1146,8 @@ function fieldIssue(field: ActionCardSpecField, provided: boolean, value: unknow
       return provided && typeof value !== "boolean" ? wrongType() : null;
     case "Choice":
       return choiceIssue(field, provided, value, server);
+    case "Photo":
+      return photoIssue(field, provided, value, server);
     default: {
       if (provided && !(Array.isArray(value) && value.every((id) => typeof id === "string"))) return wrongType();
       const ids = provided ? value as string[] : [];
@@ -1151,6 +1184,33 @@ function choiceIssue(field: ActionCardSpecChoiceField, provided: boolean, value:
   const min = choiceMin(field);
   if (items < min) return actionCardFormIssue(field.name, "too_few", { min });
   return server && selected.some((choice) => !field.options.some((option) => option.value === choice)) ? actionCardFormIssue(field.name, "invalid_option") : null;
+}
+
+const PHOTO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isPhotoItem(item: unknown): item is ActionCardPhotoItem {
+  if (!isPlainRecord(item)) return false;
+  if (!Object.keys(item).every((k) => k === "attachmentId" || k === "filename" || k === "mimeType" || k === "size")) return false;
+  if (typeof item.attachmentId !== "string") return false;
+  if (item.filename !== undefined && typeof item.filename !== "string") return false;
+  if (item.mimeType !== undefined && typeof item.mimeType !== "string") return false;
+  if (item.size !== undefined && (typeof item.size !== "number" || !Number.isFinite(item.size) || item.size < 0)) return false;
+  return true;
+}
+function isPhotoValue(value: unknown): value is ActionCardPhotoValue {
+  return isPlainRecord(value)
+    && Object.keys(value).every((k) => k === "photos")
+    && Array.isArray(value.photos)
+    && value.photos.every(isPhotoItem);
+}
+function photoIssue(field: ActionCardSpecPhotoField, provided: boolean, value: unknown, server: boolean): ActionCardFormIssue | null {
+  if (provided && !isPhotoValue(value)) return server ? actionCardFormIssue(field.name, "invalid_format") : null;
+  const photos = provided ? (value as ActionCardPhotoValue).photos : [];
+  if (photos.length === 0) return field.required ? actionCardFormIssue(field.name, "required") : null;
+  const max = field.maxItems ?? ACTION_CARD_PHOTO_LIMITS.defaultMaxItems;
+  if (photos.length > max) return actionCardFormIssue(field.name, "too_many", { max });
+  const ids = photos.map((p) => p.attachmentId.toLowerCase());
+  if (server && (ids.some((id) => !PHOTO_UUID.test(id)) || !unique(ids))) return actionCardFormIssue(field.name, "invalid_format");
+  return null;
 }
 
 /** 422 from execute when a submitted form fails its checks. */

@@ -244,7 +244,8 @@ export default function ServerSetupProjectionGate({
   // Web only: the dedicated (native app) surface never shows the Pro step, so in-app
   // setup does not point at outside payment. It still owes nothing there: the step is
   // only ever owed before the handoff.
-  const upgradePending = !dedicatedSurface && (projection?.postSetup?.upgradePending ?? false);
+  const upgradePending = import.meta.env.VITE_HIDE_SETUP_PRO_PROMPT !== "true"
+    && !dedicatedSurface && (projection?.postSetup?.upgradePending ?? false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   // On a phone a setup step is a sheet (SetupStepDialog). It is blocking, so

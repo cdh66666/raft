@@ -1,0 +1,125 @@
+.raft-task-projects {
+  container-type: inline-size;
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+  padding: .75rem;
+  color: var(--foreground);
+  background: var(--layer-canvas);
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.raft-task-projects :is(h3, h4, p, ul, fieldset) { margin: 0; }
+.raft-task-projects h3 { font-size: 1.125rem; font-weight: 650; }
+.raft-task-projects h4 { font-size: .9375rem; font-weight: 650; }
+.raft-task-projects h4 span { margin-inline-start: .35rem; font-weight: 400; }
+.raft-task-projects :is(.rtp-header p, h4 span, .rtp-note, .rtp-facts, .rtp-pages, .rtp-editor p) {
+  color: var(--foreground-muted);
+  font-size: .8125rem;
+}
+.raft-task-projects .rtp-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; }
+.raft-task-projects .rtp-header > div { min-width: 0; flex: 1 1 10rem; }
+.raft-task-projects .rtp-header input { width: min(17rem, 100%); }
+.raft-task-projects .rtp-shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: .5rem; }
+.raft-task-projects .rtp-folder {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  height: auto;
+  min-height: 3.75rem;
+  padding: .55rem .75rem;
+  white-space: normal;
+  text-align: start;
+  color: var(--foreground);
+  background: var(--layer-card);
+}
+.raft-task-projects .rtp-folder :is(strong, small) { display: block; }
+.raft-task-projects .rtp-folder small { color: var(--foreground-muted); font-size: .75rem; font-weight: 400; }
+.raft-task-projects .rtp-group { display: grid; gap: .35rem; min-width: 0; }
+.raft-task-projects .rtp-list { list-style: none; padding: 0; }
+.raft-task-projects .rtp-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .55rem; border-top: 1px solid var(--line-hairline); }
+.raft-task-projects a.rtp-repo { display: grid; min-width: 0; color: inherit; text-decoration: none; }
+.raft-task-projects a.rtp-repo small { color: var(--foreground-muted); font-size: .75rem; }
+.raft-task-projects .rtp-task { min-width: 0; }
+.raft-task-projects .rtp-title {
+  justify-content: flex-start;
+  max-width: 100%;
+  height: auto;
+  min-height: 2.25rem;
+  padding-inline: .25rem;
+  text-align: start;
+  white-space: normal;
+  color: var(--foreground);
+  font-size: .9375rem;
+  font-weight: 600;
+}
+.raft-task-projects .rtp-facts, .raft-task-projects .rtp-actions, .raft-task-projects .rtp-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; }
+.raft-task-projects .rtp-facts { padding-inline-start: .25rem; }
+.raft-task-projects time, .raft-task-projects .rtp-pages { font-variant-numeric: tabular-nums; }
+.raft-task-projects .rtp-pages { justify-content: flex-end; }
+.raft-task-projects .rtp-back { justify-self: start; }
+.raft-task-projects .rtp-editor { width: min(100%, 34rem); display: grid; gap: .75rem; }
+.raft-task-projects .rtp-editor fieldset { min-width: 0; display: grid; gap: .4rem; border: 0; padding: 0; }
+.raft-task-projects .rtp-editor label:not(:first-child) { margin-top: .25rem; }
+.raft-task-projects .rtp-record { padding: .75rem; border: 1px solid var(--line-seam); }
+.raft-task-projects :is(button, input):focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+@container (max-width: 28rem) {
+  .raft-task-projects .rtp-header { display: grid; }
+  .raft-task-projects .rtp-header input { width: 100%; }
+  .raft-task-projects .rtp-row { align-items: flex-start; }
+  .raft-task-projects .rtp-row > button { margin-top: .15rem; }
+}
+
+.raft-task-projects .rtp-brief { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; padding: .6rem .75rem; border: 1px solid var(--line-seam); border-radius: 8px; font-size: .8125rem; }
+.raft-task-projects .rtp-brief span { display: inline-flex; align-items: baseline; gap: .4rem; min-width: 0; }
+.raft-task-projects .rtp-brief b { color: var(--foreground-hint); font-weight: 600; }
+.raft-task-projects .rtp-panel { display: grid; gap: .4rem; padding: .6rem 0; border-top: 1px solid var(--line-hairline); }
+.raft-task-projects .rtp-panel h4 { margin: 0; font-size: .8125rem; font-weight: 700; }
+.raft-task-projects .rtp-links { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: 0; padding: 0; list-style: none; font-size: .8125rem; }
+.raft-task-projects .rtp-links a { overflow-wrap: anywhere; }
+
+.raft-task-projects .rtp-status { display: grid; gap: .45rem; padding: .75rem; border: 1px solid var(--line-strong, var(--line-seam)); border-radius: 10px; background: var(--fill-muted, transparent); }
+.raft-task-projects .rtp-status h4 { margin: 0; font-size: .875rem; font-weight: 700; }
+.raft-task-projects .rtp-status p { margin: 0; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.raft-task-projects .rtp-status b { margin-right: .5rem; color: var(--foreground-hint); font-weight: 600; }
+
+.raft-task-projects .rtp-groups { display: grid; gap: .5rem; }
+.raft-task-projects .rtp-group-card { display: grid; gap: .25rem; padding: .5rem .6rem; border: 1px solid var(--line-hairline); border-radius: 8px; }
+.raft-task-projects .rtp-group-card strong { font-size: .8125rem; }
+.raft-task-projects .rtp-group-card small { color: var(--foreground-muted); font-size: .75rem; line-height: 1.45; }
+
+.raft-task-projects a.rtp-folder { color: inherit; text-decoration: none; }
+.raft-task-projects a.rtp-folder:hover { background: var(--fill-muted, transparent); }
+
+.raft-task-projects .rtp-header h3:focus { outline: none; }
+
+.raft-task-projects .rtp-files { display: grid; grid-template-columns: 1fr; gap: .5rem; }
+@media (min-width: 720px) {
+  .raft-task-projects .rtp-files { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+}
+.raft-task-projects .rtp-file {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .35rem;
+  min-width: 0; padding: .7rem .75rem; text-align: start;
+  border: 1px solid var(--line-seam); border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.raft-task-projects a.rtp-file { color: inherit; text-decoration: none; }
+.raft-task-projects .rtp-file.is-open { border-color: var(--line-strong, var(--foreground-hint)); }
+.raft-task-projects .rtp-file span { overflow-wrap: anywhere; }
+.raft-task-projects .rtp-preview { margin-top: .5rem; border: 1px solid var(--line-seam); border-radius: 8px; overflow: hidden; }
+.raft-task-projects .rtp-preview iframe { display: block; width: 100%; height: min(70vh, 36rem); border: 0; background: #fff; }
+.raft-task-projects .rtp-preview img { display: block; width: 100%; height: auto; max-height: min(70vh, 36rem); object-fit: contain; background: #fff; }
+
+.raft-task-projects .rtp-board { display: grid; grid-template-columns: 1fr; gap: .6rem; }
+@media (min-width: 720px) {
+  .raft-task-projects .rtp-board { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+}
+.raft-task-projects .rtp-card { display: grid; grid-template-rows: auto auto; min-width: 0; border: 1px solid var(--line-seam); border-radius: 8px; overflow: hidden; background: #fff; }
+.raft-task-projects .rtp-card-view { display: flex; align-items: center; justify-content: center; min-height: 8rem; max-height: 46vh; overflow: hidden; background: #f6f6f6; }
+.raft-task-projects .rtp-card img { display: block; width: 100%; height: auto; max-height: 46vh; object-fit: contain; background: #fff; }
+.raft-task-projects .rtp-card iframe { display: block; width: 100%; height: min(46vh, 22rem); border: 0; background: #fff; }
+.raft-task-projects .rtp-card-name { padding: .45rem .6rem .55rem; color: inherit; font-size: .875rem; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; }
+.raft-task-projects .rtp-board + .rtp-files { margin-top: .5rem; }

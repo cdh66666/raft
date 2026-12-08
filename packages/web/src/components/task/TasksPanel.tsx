@@ -63,6 +63,8 @@ import VirtualizedTaskStack, { TaskVirtualLayout } from "./VirtualizedTaskStack"
 import { useLiveSearchParams } from "../../hooks/useLiveSearchParams";
 import { useServerPermissions } from "../../hooks/useServerPermissions";
 import { useServerStore } from "../../store/serverStore";
+import { groupTasksByHuman } from "./tasksPage/taskHumanGroups";
+import type { HumanGroup } from "./tasksPage/taskHumanGroups";
 import { useMediaQuery } from "../../hooks/effectPrimitives";
 import { LIST_TOOLBAR_MORE_GROUP_CLASS, LIST_TOOLBAR_STEP } from "../ui/listToolbar";
 import { ListToolbarMore, ListViewSwitch, MoreMenuChoices } from "../ui/ListToolbarParts";
@@ -247,6 +249,47 @@ export function TaskSection({
         )}
       </TaskSectionPanel>
     </RuiTaskSection>
+  );
+}
+
+/**
+ * One person's block on the server-wide list (#88): their name and count,
+ * then their tasks in the list's order, whatever status each is in. The cards
+ * are read a page at a time by the same virtualizer a status section uses.
+ */
+function HumanTaskSection({ group, onOpenTask, showChannelName, scrollElementRef }: {
+  group: HumanGroup;
+  onOpenTask: (task: Task) => void;
+  showChannelName: boolean;
+  scrollElementRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const renderTask = useCallback((task: Task) => (
+    <TaskCard task={task} onOpen={onOpenTask} showChannelName={showChannelName} />
+  ), [onOpenTask, showChannelName]);
+  return (
+    <section className="stack-y-2.5" data-testid={`task-human-${group.key}`}>
+      <div className="flex min-w-0 items-center gap-2">
+        {group.avatarUrl ? (
+          <img src={group.avatarUrl} alt="" className="size-5 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-fill-muted text-caption font-bold text-foreground-muted">
+            {group.name.slice(0, 1)}
+          </span>
+        )}
+        <h3 className="truncate text-subhead font-bold text-foreground">{group.name}</h3>
+        <span className="font-mono text-mono-meta font-normal text-foreground-hint">{group.tasks.length}</span>
+      </div>
+      <TaskSectionItems>
+        <VirtualizedTaskStack
+          items={group.tasks}
+          scrollElementRef={scrollElementRef}
+          estimateSize={116}
+          gap={LIST_CARD_GAP}
+          getItemKey={getTaskKey}
+          renderItem={renderTask}
+        />
+      </TaskSectionItems>
+    </section>
   );
 }
 
@@ -790,7 +833,7 @@ export default function TasksPanel({ channelId }: TasksPanelProps = {}) {
     const param = parseTaskViewMode(searchParams.get("view"));
     if (param) return param;
     if (storedViewMode) return storedViewMode;
-    return isMobile ? "list" : "board";
+    return "list";
   }, [searchParams, storedViewMode, isMobile]);
 
   // The board is the touch-drag surface (see utils/touchDragRegion): only it,
@@ -974,6 +1017,36 @@ export default function TasksPanel({ channelId }: TasksPanelProps = {}) {
     .map((status) => ({ status, tasks: [] as Task[], placeholders: taskLanePlaceholders(rememberedLaneCounts[status]) })),
   [rememberedLaneCounts, taskV2]);
   const lanes: { status: TaskStatus; tasks: Task[]; placeholders?: number }[] = loading ? loadingLanes : groupedTasks;
+
+  // Server-wide list: one block per person (#88). The board keeps its status
+  // columns; a channel's own panel keeps its status sections. The lanes above
+  // still read, so a block fills as its pages arrive.
+  const members = useServerStore((s) => s.members);
+  const humanMode = !isChannelMode && viewMode === "list";
+  const humanGroups = useMemo(() => (humanMode ? groupTasksByHuman(sortedTasks, members) : null), [humanMode, sortedTasks, members]);
+  // A block that only held the active lanes would hide a person's done work:
+  // read every status lane's first page (the active ones already are). One
+  // attempt per lane, so a refused read does not spin on every store change.
+  const askedStatuses = useRef<Set<TaskStatus>>(new Set());
+  useEffect(() => {
+    if (!humanMode || loading) return;
+    for (const status of STATUS_ORDER) {
+      const lane = useTaskStore.getState().serverTaskPages[status];
+      if (lane.loaded || lane.loading || askedStatuses.current.has(status)) continue;
+      askedStatuses.current.add(status);
+      void loadServerTaskStatusPage(status);
+    }
+  }, [humanMode, loading, loadServerTaskStatusPage, serverTaskPages]);
+  const humanMore = humanMode && STATUS_ORDER.some((status) => {
+    const lane = serverTaskPages[status];
+    return !lane.loaded || lane.nextCursor !== null;
+  });
+  const loadMoreHumans = useCallback(() => {
+    for (const status of STATUS_ORDER) {
+      const lane = useTaskStore.getState().serverTaskPages[status];
+      if (!lane.loaded || lane.nextCursor !== null) void loadServerTaskStatusPage(status);
+    }
+  }, [loadServerTaskStatusPage]);
 
   // A server with zero ACTIVE tasks still has its backlog/done/closed lanes
   // unfetched on first screen; only show the blanket empty state once every
@@ -1300,6 +1373,35 @@ export default function TasksPanel({ channelId }: TasksPanelProps = {}) {
               )}
             </TaskDragOverlay>
           </TaskDndProvider>
+        ) : humanGroups && !loading ? (
+          <TaskVirtualLayout
+            scrollElementRef={scrollContainerRef}
+            className="stack-y-6"
+            aria-busy={loading || undefined}
+          >
+            {humanGroups.groups.map((group) => (
+              <HumanTaskSection
+                key={group.key}
+                group={group}
+                onOpenTask={openTask}
+                showChannelName={!isChannelMode}
+                scrollElementRef={scrollContainerRef}
+              />
+            ))}
+            {humanGroups.unassigned.length > 0 ? (
+              <HumanTaskSection
+                group={{ key: "unassigned", name: "未归属", avatarUrl: null, tasks: humanGroups.unassigned, lastActivity: 0 }}
+                onOpenTask={openTask}
+                showChannelName={!isChannelMode}
+                scrollElementRef={scrollContainerRef}
+              />
+            ) : null}
+            {humanMore ? (
+              <Button type="button" size="md" variant="outline" onClick={loadMoreHumans} className="w-full" data-testid="task-human-load-more">
+                {formatMessage({ id: "task.panel.loadMore" })}
+              </Button>
+            ) : null}
+          </TaskVirtualLayout>
         ) : (
           <TaskVirtualLayout
             scrollElementRef={scrollContainerRef}

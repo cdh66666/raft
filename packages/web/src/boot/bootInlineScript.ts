@@ -11,6 +11,8 @@
 
 import { COLUMN_BOUNDS } from "../lib/panelBounds";
 import { BOOT_FETCHES_GLOBAL } from "./bootPrefetch";
+import { PLACE_STORAGE_PREFIX } from "../hooks/placeMemoryKeys";
+import { LAST_SERVER_SLUG_STORAGE_KEY } from "../store/serverPersistenceRegistry";
 import { LATEST_PAGE_QUERY } from "../store/channelPageQuery";
 import { LOCALE_CATALOGS_ELEMENT_ID } from "../i18n/messages/catalogParts";
 
@@ -105,13 +107,6 @@ export const BOOT_COMPLETE_LOCALES = ["en", "zh-cn"] as const;
  * build's JSON map, which no browser runs. Runs on every page: the app holds
  * its first render until these are in (i18n/preloadLocaleMessages.ts).
  */
-export const BOOT_CATALOG_PRELOAD_STATEMENT = String.raw`try{var C=JSON.parse(document.getElementById(${JSON.stringify(BOOT_LOCALE_CATALOGS_ID)}).textContent||"{}"),L=lc||"en",W=[C[L]];
-if(${JSON.stringify(BOOT_COMPLETE_LOCALES)}.indexOf(L)<0)W.push(C.en);
-for(j=0;j<W.length;j++){if(typeof W[j]!=="string"||!/^\/assets\/[^"<>]+\.js$/.test(W[j]))continue;x=document.createElement("link");x.rel="modulepreload";x.crossOrigin="";x.href=W[j];document.head.appendChild(x)}}catch(e){}`;
-
-/** The `<script type="application/json">` the build writes with the sign-in page's files (scripts/bootShellPlugin.ts signInPreloadFiles). */
-export const BOOT_SIGN_IN_FILES_ID = "raft-boot-sign-in";
-
 /** pages/landingPages.ts LANDING_QUERY_PARAMS, literal (a test compares them): a link with one opens its landing page, not sign-in. */
 export const BOOT_SIGN_IN_SKIP_PARAMS = [
   "reset", "revoke_device_login", "second_factor_recovery", "cancel_second_factor_recovery",
@@ -120,6 +115,15 @@ export const BOOT_SIGN_IN_SKIP_PARAMS = [
 
 /** pages/landingPages.ts SIGN_IN_PATHS, literal (a test compares them). */
 export const BOOT_SIGN_IN_PATHS = ["/", "/login"] as const;
+
+export const BOOT_SLIM_LOGIN_CHECK = String.raw`var slim=(${JSON.stringify(BOOT_SIGN_IN_PATHS)}.indexOf(p.replace(/(.)\/+$/,"$1"))>=0&&!(s&&s.getItem("slock_access_token"))&&!/[?&](${BOOT_SIGN_IN_SKIP_PARAMS.join("|")})(=|&|$)/.test(location.search)&&!window.raftDesktop);`;
+
+export const BOOT_CATALOG_PRELOAD_STATEMENT = String.raw`if(!slim)try{var C=JSON.parse(document.getElementById(${JSON.stringify(BOOT_LOCALE_CATALOGS_ID)}).textContent||"{}"),L=lc||"en",W=[C[L]];
+if(${JSON.stringify(BOOT_COMPLETE_LOCALES)}.indexOf(L)<0)W.push(C.en);
+for(j=0;j<W.length;j++){if(typeof W[j]!=="string"||!/^\/assets\/[^"<>]+\.js$/.test(W[j]))continue;x=document.createElement("link");x.rel="modulepreload";x.crossOrigin="";x.href=W[j];document.head.appendChild(x)}}catch(e){}`;
+
+/** The `<script type="application/json">` the build writes with the sign-in page's files (scripts/bootShellPlugin.ts signInPreloadFiles). */
+export const BOOT_SIGN_IN_FILES_ID = "raft-boot-sign-in";
 
 /**
  * A load with no stored session at an address whose page is sign-in
@@ -130,7 +134,7 @@ export const BOOT_SIGN_IN_PATHS = ["/", "/login"] as const;
  * part, preloaded above (catalogParts.ts FIRST_PART_PAGES). Nothing waits for
  * it. Uses `p`, `s` from the script around it.
  */
-export const BOOT_SIGN_IN_PRELOAD_STATEMENT = String.raw`if(${JSON.stringify(BOOT_SIGN_IN_PATHS)}.indexOf(p.replace(/(.)\/+$/,"$1"))>=0&&!(s&&s.getItem("slock_access_token"))&&!/[?&](${BOOT_SIGN_IN_SKIP_PARAMS.join("|")})(=|&|$)/.test(location.search))try{W=JSON.parse(document.getElementById(${JSON.stringify(BOOT_SIGN_IN_FILES_ID)}).textContent||"[]");
+export const BOOT_SIGN_IN_PRELOAD_STATEMENT = String.raw`if(!slim&&${JSON.stringify(BOOT_SIGN_IN_PATHS)}.indexOf(p.replace(/(.)\/+$/,"$1"))>=0&&!(s&&s.getItem("slock_access_token"))&&!/[?&](${BOOT_SIGN_IN_SKIP_PARAMS.join("|")})(=|&|$)/.test(location.search))try{W=JSON.parse(document.getElementById(${JSON.stringify(BOOT_SIGN_IN_FILES_ID)}).textContent||"[]");
 for(j=0;j<W.length;j++){if(typeof W[j]!=="string"||!/^\/assets\/[^"<>]+\.js$/.test(W[j]))continue;x=document.createElement("link");x.rel="modulepreload";x.crossOrigin="";x.href=W[j];document.head.appendChild(x)}}catch(e){}`;
 
 /** The `<script type="application/json">` the build writes with what the boot prefetch needs (scripts/bootShellPlugin.ts: the API base and this build's version). */
@@ -176,11 +180,11 @@ export const BOOT_SCROLL_MEMORY_PREFIX = "slock.scroll-memory.v1.channel:";
  * null) from the script around it.
  */
 export const BOOT_PREFETCH_STATEMENT = String.raw`try{var P=JSON.parse(document.getElementById(${JSON.stringify(BOOT_PREFETCH_CONFIG_ID)}).textContent||"null"),
-c=/^\/s\/[^/]+(?:\/(?:channel|dm)\/([0-9A-Za-z_-]+))?\/?$/.exec(p),t=s.getItem("slock_access_token"),y=null,o=null,H,Q,A,F,S,G;
+c=/^\/s\/[^/]+(?:\/(?:channel|dm)\/([0-9A-Za-z_-]+))?\/?$/.exec(p),t=s.getItem("slock_access_token"),y=null,o=null,H,Q,A,F,S,G,R=p==="/"&&!location.search&&!location.hash;
 G=function(q){try{return matchMedia(q).matches}catch(e){return false}};
 try{y=JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")))}catch(e){}
 if(c)o=c[1]||(sid&&y&&typeof y.sub==="string"&&G(${JSON.stringify(BOOT_ROOT_REDIRECT_MEDIA_QUERY)})?s.getItem(${JSON.stringify(BOOT_ROOT_CONVERSATION_PREFIX)}+y.sub+":"+sid):null);
-if(P&&o&&/^[0-9A-Za-z_-]+$/.test(o)&&t&&typeof P.api==="string"&&/^(https?:\/\/[^/?#]+)?\/api$/.test(P.api)&&typeof P.version==="string"&&typeof fetch==="function"
+if(P&&(R&&y&&typeof y.sub==="string"&&typeof y.exp==="number"||o&&/^[0-9A-Za-z_-]+$/.test(o))&&t&&typeof P.api==="string"&&/^(https?:\/\/[^/?#]+)?\/api$/.test(P.api)&&typeof P.version==="string"&&typeof fetch==="function"
 &&!window.raftDesktop&&!/[?&]auth_callback(=|&|$)/.test(location.search)){
 if(!(y&&typeof y.exp==="number"&&isFinite(y.exp)&&y.exp*1000-30000<=Date.now())){
 A=P.api.charAt(0)==="/"?location.origin+P.api:P.api;Q=window[${JSON.stringify(BOOT_FETCHES_GLOBAL)}]=[];
@@ -191,17 +195,23 @@ F=function(u,i,x){var h={},k,n=new Uint8Array(24),r="",e;for(k in H)h[k]=H[k];if
 crypto.getRandomValues(n);for(k=0;k<24;k++)r+=(n[k]<16?"0":"")+n[k].toString(16);h.traceparent="00-"+r.slice(0,32)+"-"+r.slice(32)+"-00";
 e={u:A+u,h:h,t:Date.now(),p:fetch(A+u,{headers:h})};e.p.then(function(){e.d=Date.now()},function(){e.d=Date.now()});Q.push(e);return e.p};
 S=function(i){var v=null;if(typeof i!=="string"||!/^[0-9a-f-]{36}$/i.test(i))return;
-F("/channels/"+o,i,{"X-Raft-Fetch-Reason":"preload"});
+if(o){F("/channels/"+o,i,{"X-Raft-Fetch-Reason":"preload"});
 try{v=sessionStorage.getItem(${JSON.stringify(BOOT_SCROLL_MEMORY_PREFIX)}+o)}catch(e){}
-if(v===null&&!/[?&](thread|msg)(=|&|$)/.test(location.search))F("/messages/channel/"+o+"${LATEST_PAGE_QUERY}",i);
-F("/channels?archived=include",i);F("/channels/dm",i);F("/servers/"+i+"/sidebar-order",i);F("/servers/"+i+"/members",i)};
+if(v===null&&!/[?&](thread|msg)(=|&|$)/.test(location.search))F("/messages/channel/"+o+"${LATEST_PAGE_QUERY}",i)}
+F("/channels?archived=include",i);if(R)return;
+F("/channels/dm",i);F("/servers/"+i+"/sidebar-order",i);F("/servers/"+i+"/members",i)};
 F("/auth/me");
 x=F("/servers");
-if(sid)S(sid);else Q.w=x.then(function(r){return r.ok?r.clone().json():null}).then(function(l){for(j=0;l&&j<l.length;j++)if(l[j]&&l[j].slug===slug){S(l[j].id);break}}).catch(function(){})}}}catch(e){}`;
+if(sid)S(sid);else Q.w=x.then(function(r){return r.ok?r.clone().json():null}).then(function(l){
+for(var j=0;Array.isArray(l)&&j<l.length;j++)if(l[j]&&l[j].slug===slug){
+if(R){try{var v=JSON.parse(s.getItem(${JSON.stringify(PLACE_STORAGE_PREFIX)}+":"+slug)||"null"),a=v&&v.tab==="chat"&&v.places&&typeof v.places.chat==="string"?/^\/s\/([^/]+)\/(?:channel|dm)\/([0-9A-Za-z_-]+)\/?$/.exec(v.places.chat):null;
+if(a&&decodeURIComponent(a[1])===slug)o=a[2]}catch(e){}}
+S(l[j].id);break}}).catch(function(){})}}}catch(e){}`;
 
 export const BOOT_HINTS_SCRIPT = `(function(){var d=document.documentElement,s=null;try{s=localStorage}catch(e){}
 var p=location.pathname,m=/^\\/s\\/([^/?#]+)/.exec(p);
 ${BOOT_LOCALE_STATEMENT}
+${BOOT_SLIM_LOGIN_CHECK}
 ${BOOT_CATALOG_PRELOAD_STATEMENT}
 ${BOOT_SIGN_IN_PRELOAD_STATEMENT}
 if(/^\\/artifacts\\/[^/]+(\\/v\\/[^/]+)?\\/?$/.test(p)){d.classList.add("boot-artifact");try{x=new URLSearchParams(location.search);if(x.get("embed")===${JSON.stringify(BOOT_HOST_SHELL_EMBED)}&&x.get("shell")!=="web")d.classList.add("boot-embedded")}catch(e){}return}
@@ -211,10 +221,10 @@ if(/[?&]thread=/.test(location.search))d.classList.add("boot-thread");
 if(p==="/"||/^\\/s\\/[^/]+\\/?$/.test(p))d.classList.add("boot-home");
 ${bootWidthStatement("sidebar", "--boot-sidebar-width")}
 ${bootWidthStatement("thread", "--boot-thread-width")}
-if(!m)return;
-var slug=null,sid=null;try{slug=decodeURIComponent(m[1]);for(var i=0;i<s.length;i++){var k=s.key(i);if(!k||k.indexOf(${JSON.stringify(BOOT_SERVER_THEME_STORAGE_PREFIX)})!==0)continue;
+var slug=null,sid=null;try{if(!m)slug=s.getItem(${JSON.stringify(LAST_SERVER_SLUG_STORAGE_KEY)});else{
+slug=decodeURIComponent(m[1]);for(var i=0;i<s.length;i++){var k=s.key(i);if(!k||k.indexOf(${JSON.stringify(BOOT_SERVER_THEME_STORAGE_PREFIX)})!==0)continue;
 var v=JSON.parse(s.getItem(k)||"null");if(!v||v.slug!==slug)continue;sid=sid||k.slice(${BOOT_SERVER_THEME_STORAGE_PREFIX.length});if(typeof v.theme!=="string"||!/^[a-z0-9-]+$/.test(v.theme))continue;
-if(v.theme!=="raft")d.dataset.theme=v.theme;if(v.decor===false)d.dataset.themeDecor="off";break}}catch(e){}
+if(v.theme!=="raft")d.dataset.theme=v.theme;if(v.decor===false)d.dataset.themeDecor="off";break}}}catch(e){}
 ${BOOT_PREFETCH_STATEMENT}})();`;
 
 export function buildBootInlineScript(themeBootstrapSource: string): string {

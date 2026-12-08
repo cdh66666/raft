@@ -1,3 +1,4 @@
+import type { ImageUploadMode } from "../../utils/attachmentImageResize";
 import type { NotAttachedReason } from "../../utils/attachmentLimitPresentation";
 import type { DirectAttachmentUploadSession } from "../../utils/directAttachmentUpload";
 
@@ -16,6 +17,7 @@ export interface PendingFile {
   uploadStatus: "validating" | "queued" | "uploading" | "ready" | "error";
   uploadProgress: number;
   uploadClientRequestId: string;
+  imageUploadMode?: ImageUploadMode;
   directUploadSession?: DirectAttachmentUploadSession;
   attachmentId?: string;
   uploadError?: string;

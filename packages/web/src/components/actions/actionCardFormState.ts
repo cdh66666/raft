@@ -20,7 +20,7 @@
 // click begins after the page has turned.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ActionCardChoiceValue, ActionCardFormValue, ActionCardSpecField, ActionCardSpecForm, ActionCardSpecMsg } from "@botiverse/raft-shared";
+import type { ActionCardChoiceValue, ActionCardFormValue, ActionCardPhotoItem, ActionCardPhotoValue, ActionCardSpecField, ActionCardSpecForm, ActionCardSpecMsg } from "@botiverse/raft-shared";
 import { readActionCardFormDraft, removeActionCardFormDraft, writeActionCardFormDraft } from "../../store/actionCardFormDrafts";
 import { holdReload } from "../../utils/reloadHolds";
 
@@ -133,6 +133,8 @@ export function initialFieldValue(field: ActionCardSpecField): ActionCardFormVal
       return field.default ?? false;
     case "Choice":
       return field.default ? { ...field.default, selected: [...field.default.selected] } : { selected: [] };
+    case "Photo":
+      return { photos: [] };
     default:
       return (field.default ?? []).map((ref) => ref.id);
   }
@@ -154,13 +156,39 @@ function draftFieldValue(field: ActionCardSpecField, value: unknown): ActionCard
       if (other !== undefined && typeof other !== "string") return null;
       return other === undefined ? { selected: [...selected] } : { selected: [...selected], other };
     }
+    case "Photo": {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+      const { photos } = value as { photos?: unknown };
+      if (!Array.isArray(photos)) return null;
+      const items: ActionCardPhotoItem[] = [];
+      for (const photo of photos) {
+        if (typeof photo !== "object" || photo === null || Array.isArray(photo)) return null;
+        const { attachmentId, filename, mimeType, size } = photo as Record<string, unknown>;
+        if (typeof attachmentId !== "string" || !attachmentId) return null;
+        if (filename !== undefined && typeof filename !== "string") return null;
+        if (mimeType !== undefined && typeof mimeType !== "string") return null;
+        if (size !== undefined && (typeof size !== "number" || !Number.isFinite(size))) return null;
+        items.push({ attachmentId, ...(filename !== undefined ? { filename } : {}), ...(mimeType !== undefined ? { mimeType } : {}), ...(size !== undefined ? { size } : {}) });
+      }
+      return { photos: items };
+    }
     default:
       return Array.isArray(value) && value.every((item) => typeof item === "string") ? [...value] : null;
   }
 }
 
+function samePhotoValue(a: ActionCardPhotoValue | undefined, b: ActionCardPhotoValue | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.photos.length === b.photos.length && a.photos.every((photo, index) => photo.attachmentId === b.photos[index]?.attachmentId);
+}
+
+export function isPhotoValue(value: ActionCardFormValue | undefined): value is ActionCardPhotoValue {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && Array.isArray((value as ActionCardPhotoValue).photos);
+}
+
 function sameValue(a: ActionCardFormValue | undefined, b: ActionCardFormValue | undefined): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((id) => b.includes(id));
+  if (isPhotoValue(a) && isPhotoValue(b)) return samePhotoValue(a, b);
   if (isChoiceValue(a) && isChoiceValue(b)) return sameValue(a.selected, b.selected) && a.other === b.other;
   return a === b;
 }

@@ -20,6 +20,7 @@ import { PanelLoading } from "./PanelLoading";
 import { TASKS_PAGE_TASK } from "./rowPlan";
 import { RowColumnSlotContext } from "./rowColumnSlot";
 import { toggleRowExpand, useRowExpand, useRowPlanStore } from "./rowPlanStore";
+import { TaskTimeSlot } from "../task/controlCenter/TaskTimeSlot";
 import { TaskContentSlot } from "./TaskContentSlot";
 
 const TasksPanel = deferredPanel(() => import("../task/TasksPanel"));
@@ -96,7 +97,7 @@ export function TasksRoute() {
   // Beside the list on a desktop, in MainLayout's row: a column of it.
   const inRow = taskV2 && slotOpen && masterDetail && rowSlot !== undefined;
   const { focused, focus } = useTaskFocus(slot?.kind === "task" ? slot.id : null, inRow);
-  if (!taskV2) return <Suspense fallback={<TasksFallback />}><TasksPanel /></Suspense>;
+  if (!taskV2) return <TaskTimeSlot><Suspense fallback={<TasksFallback />}><TasksPanel /></Suspense></TaskTimeSlot>;
   const detail = slot?.kind === "task"
     ? <TaskContentSlot slot={slot} closeSlot={closeSlot} focusRowAfterClose={focusTasksPageRowAfterClose} />
     : slot?.kind === "thread"
@@ -124,7 +125,7 @@ export function TasksRoute() {
       <div className={listShown ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"} data-main-column="" data-testid="tasks-route-list">
         {/* Not on screen, the page's counts wait (useTaskCounts). */}
         <TasksPageShownContext.Provider value={listShown}>
-          <Suspense fallback={<TasksFallback />}><TasksPage /></Suspense>
+          <TaskTimeSlot taskV2><Suspense fallback={<TasksFallback />}><TasksPage /></Suspense></TaskTimeSlot>
         </TasksPageShownContext.Provider>
       </div>
       {/* In the row, right after the conversation's column (until its slot has mounted, nothing yet); else here. */}

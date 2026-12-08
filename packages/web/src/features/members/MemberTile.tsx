@@ -5,6 +5,7 @@ import { RoleCornerTag, RoleCornerTagSpacer } from "../../components/member/Memb
 import { EditAgentButton } from "./EditAgentButton";
 import { MemberActionsContext } from "./memberActionsContext";
 import { MemberEntryAppTag, MemberEntryAvatar } from "./MemberEntryParts";
+import { AgentQuotaInline } from "../../components/machine/AgentQuotaBars";
 import { memberDescription } from "./memberEntryFacts";
 import { MemberMenuTrigger } from "./MemberMenuTrigger";
 import { MEMBER_TILE_MIN_H } from "./memberRowHeights";
@@ -99,6 +100,7 @@ export const MemberTile = memo(function MemberTile({ entry, isSelf, selected, on
               {second}
             </span>
           ) : null}
+          {agent ? <AgentQuotaInline agent={agent} /> : null}
           {agent && description ? <span id={`${id}-desc`} className="sr-only">{description}</span> : null}
         </span>
       </MemberMenuTrigger>

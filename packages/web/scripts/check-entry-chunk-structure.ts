@@ -33,6 +33,7 @@ const INITIAL_CHUNK_NAMES = new Set([
   "vendor-startup",
   "app-stable",
   "app-shell",
+  "vite-preload",
 ]);
 const HASH_SUFFIX = /-[A-Za-z0-9_-]{8}\.js$/;
 

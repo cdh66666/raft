@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { IntlShape } from "react-intl";
 import { useIntl } from "react-intl";
@@ -33,7 +33,7 @@ import type { RuntimeUsageTriggerProps } from "../RuntimeAccountUsageChip";
 import { runtimeUsageText } from "../runtimeUsageText";
 import { RACK_USAGE_WARN_PERCENT, rackLoginStep, rackRuntimeCell, rackUsageTwoLines } from "./rackRuntimeColumns";
 import { rackReset, rackResetText } from "./rackResetText";
-import type { RackLoginStep, RackModelLine, RackRuntimeCell, RackUsageColumn, RackUsageResults } from "./rackRuntimeColumns";
+import type { RackLoginStep, RackModelLine, RackQuotaLine, RackRuntimeCell, RackUsageColumn, RackUsageResults } from "./rackRuntimeColumns";
 import { readinessDoLabel } from "../../../utils/readinessCopy";
 import { SkeletonTextBar } from "../../ui/Skeleton";
 import { readRackUsageTwoLines, writeRackUsageTwoLines } from "./rackUsageLines";
@@ -190,9 +190,11 @@ function cellLabel(cell: Exclude<RackRuntimeCell, { kind: "absent" | "pending" }
       ? formatMessage({ id: "machine.rack.usageMeter" }, { runtime, usage: attention })
       : formatMessage({ id: "machine.rack.usageUnavailable" }, { runtime });
   }
-  const value = reset
-    ? [formatRuntimePlanName(cell.summary.plan) ?? formatMessage({ id: "machine.runtimeUsage.accountFallback" }), reset.full].join(" · ")
-    : runtimeUsageText(cell.summary, formatMessage, locale);
+  const value = cell.quotaLines
+    ? cell.quotaLines.map((line) => `${line.key === "session" ? "5 小时" : "本周"} 剩余 ${Math.max(0, 100 - line.used)}%`).join(" · ")
+    : reset
+      ? [formatRuntimePlanName(cell.summary.plan) ?? formatMessage({ id: "machine.runtimeUsage.accountFallback" }), reset.full].join(" · ")
+      : runtimeUsageText(cell.summary, formatMessage, locale);
   const model = cell.model ? modelLabel(cell.model, intlNow({ formatMessage, locale })) : null;
   const usage = [value, model, attention].filter(Boolean).join(" · ");
   return formatMessage({ id: cell.stale ? "machine.rack.usageMeterStale" : "machine.rack.usageMeter" }, { runtime, usage });
@@ -246,6 +248,64 @@ function ModelUsageLine({ model }: { model: RackModelLine }) {
   );
 }
 
+/** A remaining share's colour: red as it runs out, amber under 35%, green otherwise. */
+function remainingColor(remaining: number): string {
+  if (remaining < 15) return "var(--status-danger, var(--destructive, #ef4444))";
+  if (remaining <= 35) return "var(--status-warning, #f59e0b)";
+  return "var(--status-success, #10b981)";
+}
+
+/** The two Gemini windows on a card: "5 小时" then "本周", each its own bar and its own number. */
+function QuotaCardLines({ lines }: { lines: readonly RackQuotaLine[] }) {
+  const intl = useIntl();
+  const nowMs = currentTimeMs();
+  return (
+    <>
+      {lines.map((line) => {
+        const label = line.key === "session" ? "5 小时" : "本周";
+        const reset = line.usedUp ? rackResetText(line.resetsAt, intl, nowMs) : null;
+        // What is LEFT, as the person reads a quota: "剩余 58%".
+        const value = line.usedUp
+          ? reset?.short ?? intl.formatMessage({ id: "machine.rack.usedUp" })
+          : `剩余 ${Math.max(0, 100 - line.used)}%`;
+        return (
+          <Fragment key={line.key}>
+            <span className={LINE_LABEL_CLASS} aria-hidden="true"><span className="truncate">{label}</span></span>
+            <Meter render={<span />} used={Math.max(0, 100 - line.used)} warnAt={2} valueText={`${label} ${value}`} className="w-full">
+              <MeterTrack render={<span />} className="block"><MeterIndicator render={<span />} /></MeterTrack>
+            </Meter>
+            <span className={`text-right ${VALUE_CLASS} ${line.used >= RACK_USAGE_WARN_PERCENT ? "text-warning-strong" : "text-foreground-hint"}`} aria-hidden="true">
+              {value}
+            </span>
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+/** The same two windows in a list cell, one bar under the other. */
+function QuotaCellLines({ lines }: { lines: readonly RackQuotaLine[] }) {
+  const nowMs = currentTimeMs();
+  return (
+    <span className="flex flex-col gap-1.5">
+      {lines.map((line) => {
+        const label = line.key === "session" ? "5 小时" : "本周";
+        const value = line.usedUp ? "已用完" : `剩余 ${Math.max(0, 100 - line.used)}%`;
+        return (
+          <Meter key={line.key} render={<span />} used={Math.max(0, 100 - line.used)} warnAt={2} valueText={`${label} ${value}`} className="gap-1">
+            <span className={`flex min-w-0 items-center ${VALUE_CLASS} text-foreground-hint`}>
+              <span className="min-w-0 truncate">{label}</span>
+              <span className="shrink-0 ps-1">{"· "}{value}</span>
+            </span>
+            <MeterTrack render={<span />} className="block"><MeterIndicator render={<span />} /></MeterTrack>
+          </Meter>
+        );
+      })}
+    </span>
+  );
+}
+
 /** The bar of what is used: raft-ui Meter (warning from 80% used, a full warning bar when used up). */
 function UsageMeter({ cell, label, className = "", children }: {
   cell: Extract<RackRuntimeCell, { kind: "value" }>;
@@ -269,6 +329,11 @@ function UsageMeter({ cell, label, className = "", children }: {
  * credits" while the account runs on credits past it.
  */
 function usedText(cell: Extract<RackRuntimeCell, { kind: "value" }>, reset: ResetText, { formatMessage }: IntlShape): string {
+  if (cell.quotaLines) {
+    const first = cell.quotaLines[0];
+    if (first.usedUp) return reset?.short ?? formatMessage({ id: "machine.rack.usedUp" });
+    return `剩余 ${Math.max(0, 100 - first.used)}%`;
+  }
   if (cell.summary.kind === "credits") return formatMessage({ id: "machine.rack.onCredits" });
   if (!cell.usedUp) return formatMessage({ id: "machine.rack.percentUsed" }, { percent: cell.used });
   return reset?.short ?? formatMessage({ id: "machine.rack.usedUp" });
@@ -305,6 +370,7 @@ function UsageCardTrigger({ machine, cell, serverId, render }: {
       runtimeVersion={machine.runtimeVersions?.[cell.runtimeId]}
       serverId={serverId}
       machineId={machine.id}
+      showRemaining
       renderTrigger={render}
     />
   );
@@ -469,6 +535,8 @@ export function RackUsageCell({ machine, column, results, serverId, modelGroups 
       >
         {step ? (
           <StepText text={text} />
+        ) : cell.kind === "value" && cell.quotaLines ? (
+          <QuotaCellLines lines={cell.quotaLines} />
         ) : cell.kind === "value" ? (
           <span className="flex flex-col gap-1.5">
             <UsageMeter cell={cell} label={label} className="gap-1">
@@ -561,17 +629,23 @@ export function RackUsageCardLine({ machine, column, results, serverId, modelGro
         data-emphasized={emphasized ? "true" : undefined}
         data-usage-step={step ?? undefined}
       >
-        <CardLineName runtimeId={cell.runtimeId} emphasized={emphasized} />
-        {cell.kind === "value" && !step ? <UsageMeter cell={cell} label={label} className="w-full" /> : <span aria-hidden="true" />}
-        {step ? (
-          <StepText text={text} className="text-right" />
-        ) : cell.kind === "value" ? (
-          <span className={`flex items-center justify-end gap-1 ${VALUE_CLASS} ${cell.warn ? "text-warning-strong" : emphasized ? "text-foreground" : "text-foreground-hint"} ${emphasized ? "font-bold" : ""}`}>
-            <AttentionPixel cell={cell} />
-            {text}
-          </span>
-        ) : <CardLineDash cell={cell} />}
-        {cell.kind === "value" && cell.model && <ModelCardLine model={cell.model} />}
+        {cell.kind === "value" && cell.quotaLines && !step ? (
+          <QuotaCardLines lines={cell.quotaLines} />
+        ) : (
+          <>
+            <CardLineName runtimeId={cell.runtimeId} emphasized={emphasized} />
+            {cell.kind === "value" && !step ? <UsageMeter cell={cell} label={label} className="w-full" /> : <span aria-hidden="true" />}
+            {step ? (
+              <StepText text={text} className="text-right" />
+            ) : cell.kind === "value" ? (
+              <span className={`flex items-center justify-end gap-1 ${VALUE_CLASS} ${cell.warn ? "text-warning-strong" : emphasized ? "text-foreground" : "text-foreground-hint"} ${emphasized ? "font-bold" : ""}`}>
+                <AttentionPixel cell={cell} />
+                {text}
+              </span>
+            ) : <CardLineDash cell={cell} />}
+            {cell.kind === "value" && cell.model && <ModelCardLine model={cell.model} />}
+          </>
+        )}
       </button>
     );
   }, [cell, emphasized, label, step, testId, text]);

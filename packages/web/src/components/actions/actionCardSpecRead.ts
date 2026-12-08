@@ -1,4 +1,4 @@
-import { parseActionCardSpec, stripActionCardSpec } from "@botiverse/raft-shared";
+import { actionCardRawText, parseActionCardSpec, stripActionCardSpec } from "@botiverse/raft-shared";
 import type { ActionCardRenderedCard, ActionCardSpecCapability } from "@botiverse/raft-shared";
 import { isElectronDesktopShell } from "../../utils/desktopShell";
 import { withOneReload } from "./actionCardTreeParts";
@@ -25,7 +25,7 @@ import { withOneReload } from "./actionCardTreeParts";
 export const WEB_ACTION_CARD_SPEC_CAPABILITIES: readonly ActionCardSpecCapability[] = [
   "card.v1", "confirm.v1", "form.v1",
   "field.text_input", "field.text_area", "field.select", "field.toggle", "field.member_picker", "field.channel_picker", "field.agent_picker",
-  "field.choice",
+  "field.choice", "field.photo",
   "intent.feedback_form", "intent.upgrade_dialog", "intent.add_seats", "intent.feedback_ticket",
   "intent.create_channel", "intent.add_members", "intent.create_agent", "intent.migrate_agent",
 ];
@@ -52,6 +52,20 @@ export function actionCardUnrunnableOpensInWeb(): boolean {
 export const actionCardReload = { page: (): void => window.location.reload() };
 
 /**
+ * Older builders wrote the card's guide image alt as plain text where the
+ * spec takes a Msg (the #51 card). Read it as the raw-text Msg it meant, so
+ * one such field does not make the whole card unreadable.
+ */
+function normalizeReadCard(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const image = (raw as { image?: unknown }).image;
+  if (typeof image !== "object" || image === null || Array.isArray(image)) return raw;
+  const alt = (image as { alt?: unknown }).alt;
+  if (typeof alt !== "string" || !alt.trim()) return raw;
+  return { ...(raw as Record<string, unknown>), image: { ...(image as Record<string, unknown>), alt: actionCardRawText(alt) } };
+}
+
+/**
  * The card a message's `presentation.card` describes, as this client renders
  * it; null when there is none or the read parse refuses it, and the message
  * renders view only from its legacy presentation (ActionCard). The read parse
@@ -62,7 +76,7 @@ export const actionCardReload = { page: (): void => window.location.reload() };
  */
 export function readActionCardSpec(raw: unknown, capabilities: readonly string[] = WEB_ACTION_CARD_SPEC_CAPABILITIES): ActionCardRenderedCard | null {
   if (raw === undefined || raw === null) return null;
-  const parsed = parseActionCardSpec(raw, { mode: "read" });
+  const parsed = parseActionCardSpec(normalizeReadCard(raw), { mode: "read" });
   const card = parsed.ok ? stripActionCardSpec(parsed.card, capabilities) : null;
   return card && !actionCardUnrunnableOpensInWeb() ? withOneReload(card) : card;
 }

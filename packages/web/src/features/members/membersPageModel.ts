@@ -4,6 +4,7 @@ import type { Agent } from "../../store/agentStore";
 import type { Machine } from "../../store/machineStore";
 import { isMyComputer } from "../../components/layout/sidebarMachineOrder";
 import type { ServerMember } from "../../store/serverStore";
+import { agentModelLabel } from "../../utils/agentModelName";
 
 /**
  * The Members page's tabs, grouping and order (raft-design
@@ -31,13 +32,15 @@ export interface MemberGroup {
   /** By creator: the creator is an agent, hinted so it never reads as a person of the same name. */
   agentCreator?: boolean;
   entries: MemberEntry[];
+  /** All tab: computers below the visible human or the remaining Agents heading. */
+  computers?: MemberGroup[];
 }
 
 /** Who made an agent, when the agent's own summary is missing: a name from the member and agent lists. */
 export type CreatorNameLookup = (type: "human" | "agent", id: string) => string | null;
 
 /** What grouping by computer reads of a computer: its name, and whether it is the viewer's own (as the sidebar orders them). */
-export type GroupingMachine = Pick<Machine, "name" | "computerAttachedByCurrentUser" | "ownerUserId">;
+export type GroupingMachine = Pick<Machine, "name" | "computerAttachedByCurrentUser" | "ownerUserId" | "creator" | "isComputer" | "userId">;
 
 /**
  * The Agents tab's grouping choices. By creator names the people who made
@@ -65,7 +68,7 @@ function collatorFor(locale: string): Intl.Collator {
   return new Intl.Collator(locale, { sensitivity: "base", numeric: true });
 }
 
-/** Every tab and every group reads by name, A–Z; there is no Sort. */
+/** People read by name, A–Z. */
 export function byName(collator: Intl.Collator, a: MemberEntry, b: MemberEntry): number {
   return collator.compare(a.name, b.name) || collator.compare(a.handle, b.handle);
 }
@@ -113,6 +116,28 @@ export function tabCount(tab: MembersTab, population: MembersPopulation): number
 
 function sortedMatching(entries: MemberEntry[], query: string, collator: Intl.Collator): MemberEntry[] {
   return entries.filter((entry) => matchesSearch(entry, query)).sort((a, b) => byName(collator, a, b));
+}
+
+/** Owner-visible model order: Claude, Gemini, GPT, Grok, DeepSeek, then the
+ *  rest; within one family the order they arrived in is kept (no name sort). */
+function modelRank(model: string): number {
+  if (/claude/i.test(model)) return 0;
+  if (/gemini/i.test(model)) return 1;
+  if (/(?:^|[^a-z])(?:gpt|openai)(?:[^a-z]|$)/i.test(model)) return 2;
+  if (/grok/i.test(model)) return 3;
+  if (/deepseek/i.test(model)) return 4;
+  return 5;
+}
+
+function sortedAgentModels(entries: MemberEntry[]): MemberEntry[] {
+  return entries
+    .map((entry, index) => ({
+      entry,
+      index,
+      rank: modelRank(entry.kind === "agent" ? agentModelLabel(entry.agent) ?? "" : ""),
+    }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ entry }) => entry);
 }
 
 const NO_CREATOR_KEY = "creator:none";
@@ -188,12 +213,61 @@ function groupAgents(
   });
 }
 
-/**
- * What a tab shows: All by type (Humans, then Agents), guests among the
- * Humans by name; Humans as one list; Agents by the chosen grouping. Empty
- * groups are left out, so a search that matches no agent shows no Agents
- * heading.
- */
+/** All follows each Agent's current computer and that computer's recorded owner. */
+function groupAllMembers(
+  population: MembersPopulation,
+  query: string,
+  machines: ReadonlyMap<string, GroupingMachine>,
+  selfId: string | undefined,
+  ownerId: string | undefined,
+  collator: Intl.Collator,
+): MemberGroup[] {
+  const people = new Map<string, MemberGroup>();
+  const firstPersonId = ownerId ?? selfId;
+  const humans = [...population.humans].sort((a, b) =>
+    Number(b.id === firstPersonId) - Number(a.id === firstPersonId) || byName(collator, a, b),
+  );
+  for (const entry of humans) {
+    people.set(entry.id, { key: `owner:${entry.id}`, label: null, entries: [entry], computers: [] });
+  }
+  const other: MemberGroup = { key: "type:agents", label: { id: "layout.sidebar.agents" }, entries: [], computers: [] };
+  const computerGroups = new Map<string, { group: MemberGroup; owner: MemberGroup | undefined; name: string }>();
+  const search = query.trim().toLocaleLowerCase();
+  for (const entry of sortedAgentModels(population.agents)) {
+    if (entry.kind !== "agent") continue;
+    const machineId = entry.agent.machineId;
+    const machine = machineId ? machines.get(machineId) : undefined;
+    // A public Computer can still be attached by a visible person. Use machine
+    // metadata so an Agent created by someone else stays on the same computer.
+    const attacherId = machine?.creator?.type === "human" ? machine.creator.id : undefined;
+    const attachedByViewer = machine?.computerAttachedByCurrentUser ? selfId : undefined;
+    const legacyMachineUserId = machine?.isComputer !== true ? machine?.userId : undefined;
+    const personId = machine?.ownerUserId ?? attacherId ?? attachedByViewer ?? legacyMachineUserId;
+    const owner = personId ? people.get(personId) : undefined;
+    if (!matchesSearch(entry, query) && !machine?.name.toLocaleLowerCase().includes(search) &&
+        !(owner && matchesSearch(owner.entries[0], query))) continue;
+    if (!machineId || !machine?.name) {
+      other.entries.push(entry);
+      continue;
+    }
+    let computer = computerGroups.get(machineId);
+    if (!computer) {
+      const group: MemberGroup = { key: `computer:${machineId}`, label: { text: machine.name }, entries: [] };
+      computer = { group, owner, name: machine.name };
+      computerGroups.set(machineId, computer);
+    }
+    computer.group.entries.push(entry);
+  }
+  const computers = [...computerGroups.values()].sort((a, b) =>
+    collator.compare(a.name, b.name) || a.group.key.localeCompare(b.group.key),
+  );
+  for (const computer of computers) (computer.owner ?? other).computers?.push(computer.group);
+  const groups = [...people.values()].filter((group) => group.computers?.length || matchesSearch(group.entries[0], query));
+  if (other.entries.length > 0 || other.computers?.length) groups.push(other);
+  return groups;
+}
+
+/** Humans stays flat and Agents uses its saved grouping. */
 export function groupsForTab({
   tab,
   population,
@@ -201,6 +275,7 @@ export function groupsForTab({
   agentsGrouping,
   machines,
   selfId,
+  ownerId,
   creatorName = () => null,
   locale,
 }: {
@@ -213,18 +288,14 @@ export function groupsForTab({
   agentsGrouping: AgentsGrouping;
   machines: ReadonlyMap<string, GroupingMachine>;
   selfId?: string;
+  ownerId?: string;
   creatorName?: CreatorNameLookup;
 }): MemberGroup[] {
   const collator = collatorFor(locale);
-  if (tab === "all") {
-    const typed: MemberGroup[] = [
-      { key: "type:humans", label: { id: "layout.sidebar.humans" }, entries: sortedMatching(population.humans, query, collator) },
-      { key: "type:agents", label: { id: "layout.sidebar.agents" }, entries: sortedMatching(population.agents, query, collator) },
-    ];
-    return typed.filter((group) => group.entries.length > 0);
-  }
+  if (tab === "all") return groupAllMembers(population, query, machines, selfId, ownerId, collator);
   if (tab === "agents") {
-    return groupAgents(sortedMatching(population.agents, query, collator), agentsGrouping, machines, selfId, creatorName, collator);
+    const agents = population.agents.filter((entry) => matchesSearch(entry, query));
+    return groupAgents(sortedAgentModels(agents), agentsGrouping, machines, selfId, creatorName, collator);
   }
   const entries = sortedMatching(population.humans, query, collator);
   return entries.length ? [{ key: tab, label: null, entries }] : [];

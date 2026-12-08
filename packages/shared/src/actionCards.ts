@@ -781,7 +781,7 @@ const questionAskOptionSchema = lazySchema("questionAskOptionSchema", () => z.st
 export const questionAskQuestionSchema = lazySchema("questionAskQuestionSchema", () => z.strictObject({
   id: z.string().regex(QUESTION_ID, { error: `a question id starts with a-z, then up to ${QUESTION_ASK_LIMITS.id - 1} of a-z A-Z 0-9 _` })
     .refine((id) => !QUESTION_RESERVED_IDS.includes(id), { error: "reserved id" }),
-  kind: z.enum(["single", "multiple", "text"]),
+  kind: z.enum(["single", "multiple", "text", "photo"]),
   text: questionText(QUESTION_ASK_LIMITS.text, "question text"),
   description: questionText(QUESTION_ASK_LIMITS.description, "question description").optional(),
   required: z.boolean().default(true),
@@ -807,6 +807,10 @@ export const questionAskQuestionSchema = lazySchema("questionAskQuestionSchema",
   multiline: z.boolean().optional(),
   /** text only: 1-2000, default 1000 (one line: at most 500). */
   maxLength: z.number().int().min(1).max(QUESTION_ASK_LIMITS.answerMaxLength.max).optional(),
+  /** photo only: max file size in bytes (default 10 MB, max 20 MB). */
+  maxBytes: z.number().int().min(1).max(20 * 1024 * 1024).optional(),
+  /** photo only: allowed image MIME types. */
+  accept: z.array(z.string().regex(/^image\/[a-z0-9.+-]+$/i)).min(1).max(10).optional(),
 }));
 
 /** Who a stored question card asks, resolved by the server at prepare (an agent's own value is replaced). */
@@ -840,6 +844,16 @@ function checkQuestionAsk(action: { questions: QuestionAskQuestion[]; pages?: st
   action.questions.forEach((question, index) => {
     const at = (key: string) => ["questions", index, key];
     if (ids.indexOf(question.id) !== index) issue(at("id"), `question id "${question.id}" is used twice`);
+    if (question.kind === "photo") {
+      for (const key of ["options", "minItems", "other", "multiline", "maxLength"] as const) {
+        if (question[key] !== undefined) issue(at(key), `a photo question takes no ${key}`);
+      }
+      if (question.maxItems !== undefined && question.maxItems > 4) issue(at("maxItems"), "a photo question takes at most 4 photos");
+      return;
+    }
+    for (const key of ["maxBytes", "accept"] as const) {
+      if (question[key] !== undefined) issue(at(key), `a ${question.kind} question takes no ${key}`);
+    }
     if (question.kind === "text") {
       for (const key of ["options", "minItems", "maxItems", "other"] as const) {
         if (question[key] !== undefined) issue(at(key), `a text question takes no ${key}`);
@@ -891,6 +905,10 @@ const questionAskAgentShape = () => ({
     .describe('Who answers: a person\'s handle ("@tenny" or "tenny"), or "anyone" for whoever in the channel answers first. In a DM leave it out (the person in the DM).'),
   reason: questionText(QUESTION_ASK_LIMITS.reason, "reason").optional()
     .describe(`Why you ask, in plain text (up to ${QUESTION_ASK_LIMITS.reason} characters); shown on the card as the reason.`),
+  image: z.strictObject({
+    attachmentId: uuidSchema,
+    alt: questionText(200, "image alt").optional(),
+  }).optional().describe("Optional guide image attachment shown under the card title."),
   ref: z.string().regex(QUESTION_REF, { error: `ref is 1-${QUESTION_ASK_LIMITS.ref} of A-Z a-z 0-9 _ . : -` }).optional()
     .describe("Your own id for this question card; it comes back with the answers."),
   expiresInMinutes: z.number().int().min(QUESTION_ASK_LIMITS.expiresInMinutes.min).max(QUESTION_ASK_LIMITS.expiresInMinutes.max)
@@ -1786,6 +1804,7 @@ export const ACTION_CARD_ACTION_KEYS = {
   summaryTruncated: "v2-drops",
   summaryWithheld: "v2-drops",
   // question:ask
+  image: "v2-keeps",
   addressee: "v2-drops",
   expiresInMinutes: "v2-drops",
   pages: "v2-drops",
@@ -2137,9 +2156,16 @@ export const ACTION_CARD_RESULT_KEYS = {
  * own text (`other`, from Other…); a single question has exactly one of them.
  * `skipped`: an optional question left empty.
  */
+export interface ActionCardQuestionPhotoItem {
+  attachmentId: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+}
 export type ActionCardQuestionAnswer =
   | { kind: "choice"; selected: string[]; other?: string }
   | { kind: "text"; text: string }
+  | { kind: "photo"; photos: ActionCardQuestionPhotoItem[] }
   | { kind: "skipped" };
 
 /**

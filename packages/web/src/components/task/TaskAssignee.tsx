@@ -77,6 +77,7 @@ export function TaskAssigneeAvatar({ task, identity }: {
     <AvatarSlot
       context="compact-list"
       type="agent"
+      agentId={task.claimedById}
       agentAvatarUrl={identity?.avatarUrl ?? null}
       badge={<AgentActivityDot agentId={task.claimedById} size="sm" />}
     />

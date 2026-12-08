@@ -34,7 +34,7 @@
 // (questionSubmitUndo.ts); closing the sheet meanwhile sends it at once.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent, ReactNode } from "react";
+import type { ChangeEvent, ClipboardEvent as ReactClipboardEvent, FormEvent, ReactNode } from "react";
 import { useIntl } from "react-intl";
 import {
   Banner,
@@ -77,6 +77,8 @@ import type {
   ActionCardFormIssue,
   ActionCardFormSubmission,
   ActionCardFormValue,
+  ActionCardPhotoItem,
+  ActionCardPhotoValue,
   ActionCardSpecEntityRef,
   ActionCardSpecField,
   ActionCardSpecForm,
@@ -84,12 +86,16 @@ import type {
   ActionCardSpecUnsupportedField,
 } from "@botiverse/raft-shared";
 import type { Channel } from "../../store/channelStore";
+import api from "../../api/client";
+import { uploadAttachmentFile } from "../../utils/directAttachmentUpload";
+import { postLegacyAttachment } from "../../utils/legacyAttachmentUpload";
+import { fetchInlineAttachmentUrl } from "../message/inlineAttachmentUrlCache";
 import ChannelPicker, { useChannelPickerCandidates } from "../pickers/ChannelPicker";
 import MemberPicker, { useMemberPickerCandidates } from "../pickers/MemberPicker";
 import type { MemberKind, MemberPickerCandidate } from "../pickers/MemberPicker";
 import type { ActionCardFormSubmitFailure } from "./actionCardCommon";
 import { removeActionCardFormDraft } from "../../store/actionCardFormDrafts";
-import { initialFieldValue, isChoiceValue, useActionCardFormState } from "./actionCardFormState";
+import { initialFieldValue, isChoiceValue, isPhotoValue, useActionCardFormState } from "./actionCardFormState";
 import { NO_CHOICE, PICKER_ERROR_CLASS, PICKER_FRAME_INVALID, PICKER_HELP_CLASS, PROBLEM_SCROLL_MARGIN, focusFirstProblem, hasPendingChoice, ignoreRepeatedKey, tapSubmitsForm } from "./actionCardChoice";
 import { ChoiceFieldControl, OptionalMark } from "./ActionCardChoiceField";
 import { useQuestionAdvance } from "./questionAdvance";
@@ -459,6 +465,15 @@ function FormFieldControl({ id, field, value, issue, channelId, disabled, onChan
       );
     case "Choice":
       return <ChoiceFieldControl id={id} field={field} value={isChoiceValue(value) ? value : NO_CHOICE} issue={issue} disabled={disabled} onChange={onChange} advance={advance} attempted={attempted} />;
+    case "Photo":
+      return (
+        <Field invalid={invalid} className={PROBLEM_SCROLL_MARGIN} data-action-card-form-field={field.name}>
+          {label}
+          <PhotoFieldControl id={id} field={field} value={value} channelId={channelId} invalid={invalid}
+            disabled={disabled} describedBy={describedBy} onChange={onChange} />
+          {help}
+        </Field>
+      );
     default:
       return <PickerFieldControl id={id} field={field} value={Array.isArray(value) ? value : NO_IDS} issue={issue} channelId={channelId}
         disabled={disabled} onChange={onChange} />;
@@ -466,6 +481,219 @@ function FormFieldControl({ id, field, value, issue, channelId, disabled, onChan
 }
 
 const NO_IDS: string[] = [];
+
+/**
+ * A Photo field: pick or take a picture, upload it through the composer's own
+ * uploader, and keep the attachment id the answer submits. The server checks
+ * what it checks (ownership, type, size); this only warns earlier, in the
+ * person's words, and never blocks on a guess.
+ */
+/** Clipboard images: `files` on most browsers, `items` where a screenshot only lands there. */
+function clipboardImageFiles(data: DataTransfer | null): File[] {
+  if (!data) return [];
+  const files = [...Array.from(data.files ?? [])];
+  for (const item of Array.from(data.items ?? [])) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (file && !files.includes(file)) files.push(file);
+  }
+  return files.filter((file) => file.type.startsWith("image/"));
+}
+
+// Ctrl+V / long-press paste while a photo field is on screen: the focus is
+// usually a text field, so the field's own onPaste never sees it. One document
+// listener routes an image paste to the newest photo field that still has room.
+const photoPasteTargets = new Map<number, () => ((files: File[]) => void) | null>();
+let photoPasteSeq = 0;
+let photoPasteBound = false;
+function bindPhotoPasteTarget(getAdd: () => ((files: File[]) => void) | null): () => void {
+  if (!photoPasteBound) {
+    photoPasteBound = true;
+    document.addEventListener("paste", (event) => {
+      if (event.defaultPrevented) return;
+      const files = clipboardImageFiles(event.clipboardData);
+      if (files.length === 0) return;
+      for (const [, target] of [...photoPasteTargets.entries()].sort((a, b) => b[0] - a[0])) {
+        const add = target();
+        if (!add) continue;
+        event.preventDefault();
+        add(files);
+        return;
+      }
+    });
+  }
+  const key = ++photoPasteSeq;
+  photoPasteTargets.set(key, getAdd);
+  return () => { photoPasteTargets.delete(key); };
+}
+
+export function PhotoFieldControl({ id, field, value, channelId, invalid, disabled, describedBy, onChange }: {
+  id: string;
+  field: Extract<ActionCardSpecField, { type: "Photo" }>;
+  value: ActionCardFormValue;
+  channelId: string;
+  invalid: boolean;
+  disabled: boolean;
+  describedBy: string | undefined;
+  onChange: (name: string, value: ActionCardFormValue) => void;
+}) {
+  const photos = isPhotoValue(value) ? value.photos : [];
+  const maxItems = field.maxItems ?? 1;
+  const maxBytes = field.maxBytes ?? 10 * 1024 * 1024;
+  const accept = field.accept ?? ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const setPhotos = (next: ActionCardPhotoItem[]) => onChange(field.name, { photos: next });
+  const addFiles = useCallback(async (list: readonly File[]) => {
+    setError(null);
+    const room = Math.max(0, maxItems - photos.length);
+    const files = [...list].slice(0, room);
+    if (files.length === 0) return;
+    setBusy(files.length);
+    const added: ActionCardPhotoItem[] = [];
+    try {
+      for (const file of files) {
+        if (!accept.includes(file.type)) {
+          setError("只支持图片文件。");
+          continue;
+        }
+        if (file.size > maxBytes) {
+          setError(`每张图片不能超过 ${Math.max(1, Math.round(maxBytes / (1024 * 1024)))} MB。`);
+          continue;
+        }
+        const attachmentId = await uploadAttachmentFile({
+          api,
+          file,
+          channelId,
+          clientRequestId: crypto.randomUUID(),
+          legacyUpload: async (legacyFile) => (await postLegacyAttachment({
+            api, channelId, file: legacyFile, onProgress: () => {},
+          })).id,
+        });
+        added.push({ attachmentId, filename: file.name, mimeType: file.type, size: file.size });
+      }
+      if (added.length > 0) setPhotos([...photos, ...added]);
+    } catch {
+      setError("上传失败，请重试。");
+    } finally {
+      setBusy(0);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }, [accept, channelId, maxBytes, maxItems, photos, setPhotos]);
+  const pasteTargetRef = useRef<((files: File[]) => void) | null>(null);
+  pasteTargetRef.current = !disabled && photos.length < maxItems
+    ? (files) => { void addFiles(files); }
+    : null;
+  useEffect(
+    () => (disabled ? undefined : bindPhotoPasteTarget(() => pasteTargetRef.current)),
+    [disabled],
+  );
+  const handlePaste = (event: ReactClipboardEvent<HTMLElement>) => {
+    // Ctrl+V / long-press paste: take an image from the clipboard as a
+    // pending photo, through the same upload as the picker. Text and
+    // anything else pastes as usual.
+    const files = clipboardImageFiles(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addFiles(files);
+  };
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 outline-none"
+      data-action-card-photo=""
+      tabIndex={0}
+      onPaste={handlePaste}
+    >
+      {photos.map((photo) => (
+        <PhotoThumb
+          key={photo.attachmentId}
+          photo={photo}
+          disabled={disabled}
+          onRemove={() => setPhotos(photos.filter((item) => item.attachmentId !== photo.attachmentId))}
+        />
+      ))}
+      {photos.length < maxItems ? (
+        // A real editable box: on a phone a long-press on it offers Paste,
+        // and on a desktop a click then Ctrl+V lands here. Images become
+        // photos; anything typed is cleared (the box is a paste target, not
+        // a text field).
+        <textarea
+          rows={1}
+          disabled={disabled}
+          placeholder="点这里长按粘贴图片"
+          aria-label="粘贴图片"
+          spellCheck={false}
+          autoComplete="off"
+          data-action-card-photo-paste=""
+          className="h-9 w-44 resize-none rounded-md border border-line-strong bg-layer-canvas px-2 py-1.5 text-callout text-foreground outline-none placeholder:text-foreground-hint"
+          onPaste={handlePaste}
+          onChange={(event) => { event.currentTarget.value = ""; }}
+        />
+      ) : null}
+      {photos.length < maxItems ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || busy > 0}
+          loading={busy > 0}
+          onClick={() => inputRef.current?.click()}
+          data-action-card-photo-add=""
+        >
+          {busy > 0 ? "上传中…" : maxItems > 1 ? `拍照或选图（${photos.length}/${maxItems}）· 可 Ctrl+V` : "拍照或选图 · 可 Ctrl+V"}
+        </Button>
+      ) : null}
+      <input
+        ref={inputRef}
+        id={id}
+        type="file"
+        accept={accept.join(",")}
+        multiple={maxItems > 1}
+        hidden
+        disabled={disabled}
+        aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
+        onChange={(event) => { if (event.target.files) void addFiles(Array.from(event.target.files)); }}
+      />
+      {error ? <FieldError>{error}</FieldError> : null}
+    </div>
+  );
+}
+
+/** One chosen photo: its picture (a resolved inline URL) and, while editable, a way to drop it. */
+function PhotoThumb({ photo, disabled, onRemove }: { photo: ActionCardPhotoItem; disabled: boolean; onRemove: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetchInlineAttachmentUrl(photo.attachmentId).then((resolved) => {
+      if (live && resolved) setUrl(resolved);
+    });
+    return () => {
+      live = false;
+    };
+  }, [photo.attachmentId]);
+  return (
+    <span className="relative inline-flex size-16 overflow-hidden rounded-control border border-line-hairline bg-fill-muted" data-action-card-photo-item={photo.attachmentId}>
+      {url ? (
+        <img src={url} alt={photo.filename ?? ""} className="size-full object-cover" />
+      ) : (
+        <span className="m-auto px-1 text-center text-caption text-foreground-hint">{photo.filename ?? "图片"}</span>
+      )}
+      {disabled ? null : (
+        <button
+          type="button"
+          aria-label={`移除 ${photo.filename ?? "图片"}`}
+          className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-black/60 text-caption leading-none text-white"
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
 const AGENT_KINDS: readonly MemberKind[] = ["agent"];
 
 interface TextControlProps {

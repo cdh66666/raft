@@ -2,12 +2,13 @@ import { memo, useMemo } from "react";
 import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
 import { selectTypingAgentIds, useAgentTyping, useAgentTypingStore } from "../../store/agentTypingStore";
-import { useAgentStore } from "../../store/agentStore";
+import { useAgentCurrentActivityState, useAgentStore } from "../../store/agentStore";
 import { useAppearanceStore } from "../../store/appearanceStore";
 import { WORKING_ID_SEPARATOR } from "../../features/channel/chatPanelHelpers";
 import { useLiveAgentActivityStore } from "../../store/liveAgentActivityStore";
 import type { LiveAgentActivityItem } from "../../utils/liveAgentActivity";
 import { WorkingFaces, WorkingNowPopover } from "../layout/WorkingNowSummary";
+import AgentActivitySubscription from "../agent/AgentActivitySubscription";
 import { useChannelWorkingAgents } from "./useChannelWorkingAgents";
 
 /**
@@ -135,6 +136,25 @@ export const END_FADE_UNDER_AGENT_TYPING_LINE_CLASS = [
  * or the typing sentence and " · 2 others working". It is a button that opens
  * Working now for them, upward from the line. Only typing is announced.
  */
+/** The channel line's words while someone works there: the first working
+ *  agent's current step (its live activity detail), so the line says what is
+ *  happening now; the faces/count sentence when no step is readable. */
+function ChannelWorkingSentence({ items, fallback, statusTextByAgent }: { items: readonly LiveAgentActivityItem[]; fallback: string; statusTextByAgent?: ReadonlyMap<string, string> }) {
+  const first = items[0];
+  const current = useAgentCurrentActivityState(first?.agentId ?? "");
+  const detail = current?.activityDetail?.trim();
+  // #91: the server bridge sends the real step on the typing event; prefer it
+  // over the activity detail, and never invent one when neither says a step.
+  const typingStep = first ? statusTextByAgent?.get(first.agentId) : undefined;
+  const step = typingStep || (detail && (current?.activity === "working" || current?.activity === "thinking") ? detail : first?.text?.trim());
+  if (!first || !step) return <span className="min-w-0 truncate decoration-[1.5px] underline-offset-[3px] group-hover:underline">{fallback}</span>;
+  return (
+    <span className="min-w-0 truncate decoration-[1.5px] underline-offset-[3px] group-hover:underline">
+      {first.agentName} · {step}
+    </span>
+  );
+}
+
 export const AgentTypingLine = memo(function AgentTypingLine({
   channelId,
   parentMessageId,
@@ -149,6 +169,18 @@ export const AgentTypingLine = memo(function AgentTypingLine({
   const { formatMessage } = useIntl();
   const typing = useTypingAgents(channelId, parentMessageId);
   const working = useChannelWorkingAgents(workingAgentIdKey);
+  // #91: the server bridge puts the agent's real step on its typing event;
+  // map it per agent so the line can show it (the activity detail is the
+  // fallback, and a typing entry without one keeps the old sentence).
+  const typingEntries = useAgentTypingStore((s) => (channelId ? s.byChannel[channelId] : undefined));
+  const statusTextByAgent = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of typingEntries ?? []) {
+      if ((entry.parentMessageId ?? null) !== (parentMessageId ?? null)) continue;
+      if (entry.statusText) map.set(entry.agentId, entry.statusText);
+    }
+    return map.size > 0 ? map : undefined;
+  }, [typingEntries, parentMessageId]);
   const typingSentence = formatAgentTypingSentence(formatMessage, "typing", typing.map((agent) => agent.agentName));
   const inChannel = workingAgentIdKey !== undefined;
   const { faces, rows, typingIds } = useMemo(() => {
@@ -178,6 +210,7 @@ export const AgentTypingLine = memo(function AgentTypingLine({
       <div data-testid="agent-typing-line" className="relative h-6" hidden={!shown}>
         {shown && inChannel ? (
           <div className="absolute inset-x-5 bottom-0 flex h-6 min-w-0 items-center">
+            <AgentActivitySubscription agentIdKey={working.map((item) => item.agentId).join(",")} />
             <WorkingNowPopover
               items={rows}
               typingAgentIds={typingIds}
@@ -188,7 +221,7 @@ export const AgentTypingLine = memo(function AgentTypingLine({
               className="group pointer-events-auto -mx-1 flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-control px-1 text-left text-footnote text-foreground-muted outline-none focus-visible:shadow-focus"
             >
               <WorkingFaces items={faces} still testId="agent-typing-faces" />
-              <span className="min-w-0 truncate decoration-[1.5px] underline-offset-[3px] group-hover:underline">{sentence}</span>
+              <ChannelWorkingSentence items={working} fallback={sentence} statusTextByAgent={statusTextByAgent} />
             </WorkingNowPopover>
           </div>
         ) : shown ? (

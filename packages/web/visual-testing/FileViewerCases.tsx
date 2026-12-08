@@ -1,6 +1,6 @@
 import { useState } from "react";
 import api from "../src/api/client";
-import ImageLightbox from "../src/components/ImageLightbox";
+import { ImageLightboxHost } from "../src/components/ImageLightboxHost";
 import { FileViewerHeader } from "../src/components/FileViewerShell";
 import { DocumentAttachmentPreviewModal } from "../src/components/message/attachmentPreviewSurfaces";
 import type { PreviewCommentsContext } from "../src/components/message/attachmentPreviewSurfaces";
@@ -122,7 +122,7 @@ function ImageCase() {
   return (
     <>
       <FakeConversation />
-      <ImageLightbox />
+      <ImageLightboxHost />
     </>
   );
 }

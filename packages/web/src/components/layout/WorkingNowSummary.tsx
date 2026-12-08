@@ -204,7 +204,7 @@ export function WorkingFaces({
   return (
     <FaceStack still={still} testId={testId}>
       {items.slice(0, MAX_FACES).map((item) => (
-        <AvatarSlot key={item.agentId} context="face-stack" type="agent" agentAvatarUrl={item.agentAvatarUrl} />
+        <AvatarSlot key={item.agentId} context="face-stack" type="agent" agentId={item.agentId} agentAvatarUrl={item.agentAvatarUrl} />
       ))}
     </FaceStack>
   );

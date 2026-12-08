@@ -5,6 +5,7 @@ import { RoleCornerTag, RoleCornerTagSpacer } from "../../components/member/Memb
 import { EditAgentButton } from "./EditAgentButton";
 import { MemberActionsContext } from "./memberActionsContext";
 import { MemberEntryAppTag, MemberEntryAvatar, MemberEntryRoleWord } from "./MemberEntryParts";
+import { AgentQuotaInline } from "../../components/machine/AgentQuotaBars";
 import { agentRuntimeFacts, memberDescription } from "./memberEntryFacts";
 import { useRuntimeDeprecatedHere } from "../../hooks/useServerRuntimeCatalog";
 import { MemberMenuTrigger } from "./MemberMenuTrigger";
@@ -102,6 +103,7 @@ export const MemberPhoneRow = memo(function MemberPhoneRow({ entry, isSelf, runt
             // corner tag sits above Edit agent, never over it.
             <SidebarItemSubtitle aria-hidden className={`block h-lh ${AGENT_MODEL_LINE}`} data-testid="member-row-edit-spacer" />
           ) : null}
+          {agent ? <AgentQuotaInline agent={agent} /> : null}
         </SidebarItemContent>
       </MemberMenuTrigger>
       {canEdit && agent && actions ? (

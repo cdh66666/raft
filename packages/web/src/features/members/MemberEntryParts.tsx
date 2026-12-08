@@ -28,6 +28,7 @@ export function MemberEntryAvatar({ entry, context, badge }: {
     <AvatarSlot
       context={context}
       type="agent"
+      agentId={entry.agent.id}
       agentAvatarUrl={entry.agent.avatarUrl}
       badge={entry.agent.managedByAppInstallId ? undefined : badge ?? <AgentActivityDot agentId={entry.agent.id} size="sm" />}
     />

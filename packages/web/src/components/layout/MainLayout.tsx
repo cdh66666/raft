@@ -141,7 +141,7 @@ import PanelHeader from "../ui/PanelHeader";
 import { ContentSlotThreadPanel } from "./ContentSlotThreadPanel";
 import { CONTENT_SLOT_ENTRY_MARK, historyEntryIndex, isContentSlotEntry, stampContentSlotEntry } from "./contentSlotEntry";
 import { TaskContentSlot } from "./TaskContentSlot";
-import { TasksRoute } from "./TasksRoute";
+import { CenterNavigationEntry, CenterWorkspaceSlot } from '../task/controlCenter/CenterWorkspaceSlot';
 import { RowColumnSlotContext } from "./rowColumnSlot";
 import { DetailSlotThreadContext, useThreadInDetailSlotOpener } from "./detailSlotThread";
 import { ContentSlotBackContext, useContentSlotBack } from "./contentSlotBack";
@@ -191,6 +191,7 @@ const RaftBenchPage = lazyPanel(() => import("../../raftbench/RaftBenchPage"));
 const AssistantRoute = lazyPanel(() => import("../../assistant/AssistantRoute"));
 const SettingsPanel = lazyPanel(() => import("../settings/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const AppsPage = lazyPanel(() => import("../apps/AppsPage"));
+const TasksRoute = lazyPanel(() => import("./TasksRoute").then((module) => ({ default: module.TasksRoute })));
 const MigrationLogPage = lazyPanel(() => import("../agentMigration/log/MigrationLogPage").then((m) => ({ default: m.MigrationLogPage })));
 const ReleaseNotesPanel = lazyPanel(() => import("../settings/ReleaseNotesPanel"));
 const ThreadsInbox = lazyPanel(() => import("../../features/thread/ThreadsInbox").then((m) => ({ default: m.ThreadsInbox })));
@@ -424,6 +425,7 @@ export function MobileTabBar() {
           </MobileNavItem>
         );
       })}
+      <CenterNavigationEntry mobile/>
       <MobileServerTab mobileTab={mobileTab} />
     </MobileNavRoot>
   );
@@ -1027,8 +1029,7 @@ function InboxContentRoute() {
   if (!slot) {
     // Desktop: the list sits in col 2 (MainLayout) even with nothing open, so
     // the main area says so (stdrc). A phone's list is the page itself.
-    if (masterDetail) return <ActivityNothingOpen />;
-    return <Suspense fallback={<PanelFallback />}><ThreadsInbox /></Suspense>;
+    return <CenterWorkspaceSlot kind="activity">{masterDetail ? <ActivityNothingOpen /> : <Suspense fallback={<PanelFallback />}><ThreadsInbox /></Suspense>}</CenterWorkspaceSlot>;
   }
   // `data-activity-detail`: acting in here reads a conversation Activity reopened on its own (autoReadHold).
   const detail = slot.kind === "thread"
@@ -1381,11 +1382,11 @@ function TaskModalBar({
           Both are stable facts — the task's own title stays in the scrolling
           body, because a long one cannot be bounded by a fixed bar. */}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-caption font-bold text-foreground-muted">
-          {channelSigil(task.channelName || formatMessage({ id: "task.properties.unknownChannel" }))}
-        </div>
         <div className="truncate text-subhead font-bold" data-testid="task-modal-bar-label">
-          {formatMessage({ id: "task.modal.taskWithNumber" }, { taskNumber: task.taskNumber })}
+          {task.title}
+        </div>
+        <div className="truncate text-caption font-bold text-foreground-muted">
+          {channelSigil(task.channelName || formatMessage({ id: "task.properties.unknownChannel" }))} · {formatMessage({ id: "task.modal.taskWithNumber" }, { taskNumber: task.taskNumber })}
         </div>
       </div>
       {(onViewInThread || !mobile) && (
@@ -2234,6 +2235,31 @@ const MainColumnRoutes = memo(function MainColumnRoutes({ location }: { location
   );
 });
 
+/**
+ * WeChat's webview closes the page when its back has no history to go to: a
+ * conversation opened cold from a link has one entry. Give it one behind —
+ * the server's home, where the channel list shows — so the same back goes
+ * there, as the app's own back does. Phone-width WeChat only: a wider window
+ * redirects the server's home to the last conversation, which would undo it.
+ */
+function useWeChatBackEntry() {
+  const navigate = useNavigate();
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current) return;
+    if (!/MicroMessenger/i.test(navigator.userAgent)) return;
+    if (typeof matchMedia === "function" && !matchMedia("(max-width: 767px)").matches) return;
+    const match = /^\/s\/([^/]+)\/(?:channel|dm)\/[^/?#]+/.exec(window.location.pathname);
+    if (!match) return;
+    const state = window.history.state as { idx?: number } | null;
+    if ((state?.idx ?? 0) !== 0) return;
+    seeded.current = true;
+    const current = window.location.pathname + window.location.search + window.location.hash;
+    navigate(`/s/${match[1]}`, { replace: true });
+    navigate(current);
+  }, [navigate]);
+}
+
 export default function MainLayout() {
   const [announcementHost, setAnnouncementHost] = useState<HTMLDivElement | null>(null);
   // Shared model-label catalog (task #700): the shell owns the load trigger
@@ -2250,6 +2276,7 @@ export default function MainLayout() {
   useSearchHitMarkLifetime();
   useRailLegacyRedirect();
   usePlaceMemory(useOwnAssistantDmId());
+  useWeChatBackEntry();
 
   const channels = useChannelStore((s) => s.channels);
   const dmChannels = useChannelStore((s) => s.dmChannels);
@@ -2565,6 +2592,7 @@ export default function MainLayout() {
               />
             )}
           </ShellSidebarColumn>
+          {mobileShowSidebarInline && <CenterWorkspaceSlot kind="phone"/>}
         </AppShellSidebarSlot>
       )}
       // Main content — hidden on mobile root views (sidebar is the content),
@@ -2603,6 +2631,7 @@ export default function MainLayout() {
           {/* A page's own column right of the conversation, a column of the row (rowColumnSlot): the Tasks page's
               task beside its list. `contents`: the column is the row's flex item, right after the conversation. */}
           <div ref={setRowColumnSlot} className="contents" data-testid="row-column-slot" />
+          {!mobileShowSidebarInline && <CenterWorkspaceSlot kind="side"/>}
           <RightPanel />
           <ShortcutHelpColumn />
           {/* Where every content link is decided (the link router; Raft Desktop's built-in browser). */}

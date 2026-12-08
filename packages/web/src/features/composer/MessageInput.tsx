@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { ChangeEvent } from "react";
 import { useIntl } from "react-intl";
-import { Send, Paperclip, ImagePlus } from "lucide-react";
+import { Send, Paperclip, ImagePlus, Mic, Square } from "lucide-react";
 import { CheckboxIndicator, Composer, ComposerActions, ComposerAttachments, ComposerDropOverlay, ComposerDropOverlayLabel, ComposerIconButton, ComposerInput, ComposerRoot, ComposerSubmit, ComposerToolbar, ComposerToolbarLabel, Separator, Spinner } from "@botiverse/raft-ui";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import type { DragEndEvent } from "@dnd-kit/core";
@@ -20,6 +20,7 @@ import type { Channel } from "../../store/channelStore";
 import { useChannelFirstPageSettled } from "../../hooks/useChannelFirstPageSettled";
 import { useJoinDeferred } from "../../store/joinDeferred";
 import { useChannelMembers } from "../../hooks/useChannelMembers";
+import { useMentionRosterRetry } from "./useMentionRosterRetry";
 import { readChannelConversionBlocked, useChannelConversionState } from "../../hooks/useChannelConversionState";
 import { notifyChannelMembersChanged } from "../../store/channelMemberEvents";
 import { notifyAttachmentUploadChanged, subscribeAttachmentUploadChanged } from "../../store/attachmentUploadEvents";
@@ -58,7 +59,8 @@ import { trackUploadLimitHit } from "../../analytics/paywall";
 import { uploadQuotaRefusal } from "../../utils/monthlyUploadQuota";
 import { noteMonthlyUploadQuota } from "../../store/monthlyUploadQuotaStore";
 import { AttachmentUploadClientError, cancelAttachmentUploadSession, listActiveAttachmentUploads, uploadAttachmentFile } from "../../utils/directAttachmentUpload";
-import type { PreparedAttachmentFile } from "../../utils/attachmentImageResize";
+import { prepareAttachmentFileForUpload } from "../../utils/attachmentImageResize";
+import type { ImageUploadMode, PreparedAttachmentFile } from "../../utils/attachmentImageResize";
 import { boundChannelResolve } from "./boundedChannelResolve";
 import type { AttachmentUploadRoute, RecoveryView } from "../../utils/directAttachmentUpload";
 import { reportAttachmentUploadFinished } from "../../utils/attachmentUploadOutcomeTrace";
@@ -260,12 +262,19 @@ export function MessageInput({
   }, [joinDeferred, limitedUploadServerId, variant]);
   const [content, setContent] = useState(draft);
   const sendMessage = useMessageStore((s) => s.sendMessage);
+  const bindMessageAttachments = useMessageStore((s) => s.bindMessageAttachments);
   const addOptimisticMessage = useMessageStore((s) => s.addOptimisticMessage);
   // Stryker disable next-line all: optimistic rollback is covered by send-failure tests outside this attachment-draft mutation slice.
   const removeOptimisticMessage = useMessageStore((s) => s.removeOptimisticMessage);
+  // Two-stage upload (#84): the message already sent whose attachments are
+  // still uploading. Send again to bind the failed ones to it, never a second
+  // message.
+  const pendingBindRef = useRef<{ channelId: string; messageId: string; fileIds: Set<string>; ids: Map<string, string> } | null>(null);
   // Stryker disable next-line all: task-toggle default state is covered by MessageInput submit-contract tests outside this attachment-draft mutation slice.
   const [alsoCreateTask, setAlsoCreateTask] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const voiceSendPendingRef = useRef(false);
+  const voiceReplayRef = useRef<{ sentByTouch: boolean; options?: { forceAsTask?: boolean } } | null>(null);
   const composerFrameRef = useRef<HTMLDivElement>(null);
   /** The value the composer box last held as far as this code knows (see the
    *  layout effect that writes `content` into it). */
@@ -739,10 +748,16 @@ export function MessageInput({
   const agents = useAgentStore((s) => s.agents);
   const humans = useServerStore((s) => s.members);
   const currentServer = useServerStore((s) => s.current);
-  const { channelAgents, channelHumans, channelExternalMembers } = useChannelMembers(mentionChannelId || channelId, {
-    enabled: loadMentionMembers && secondaryLoadsReady,
-  });
+  const mentionMembersEnabled = loadMentionMembers && secondaryLoadsReady;
+  const {
+    channelAgents, channelHumans, channelExternalMembers,
+    retryableFailure: mentionMembersRetryableFailure, loadMembers: loadMentionRoster,
+  } = useChannelMembers(membershipChannelId, { enabled: mentionMembersEnabled });
   const channels = useChannelStore((s) => s.channels);
+  const [vs, setVs] = useState<"i"|"r"|"b">("i");
+  const vc = useRef<any>(null);
+  const tv = useCallback(() => (window as any).__rv?.(vc, () => textareaRef.current?.value ?? content, (v: string) => setContent(v), setVs), [content]);
+  useEffect(() => () => { try { vc.current?.c?.(); } catch {} }, []);
   const dmChannels = useChannelStore((s) => s.dmChannels);
   const loungeChannels = useChannelStore((s) => s.loungeChannels);
   const composerChannel = useMemo(
@@ -867,6 +882,12 @@ export function MessageInput({
     prioritizeThreadParticipants: Boolean(isChannelThread),
   }), formatMessage), [channelMemberIds, isChannelThread, threadMessages, formatMessage]);
   const mention = useMentionPicker({ source: { local: allCandidates }, group: groupMentionCandidates });
+  useMentionRosterRetry({
+    channelId: membershipChannelId,
+    open: mention.show && mentionMembersEnabled && isMemberScopedMentionChannel(mentionScopeChannel),
+    retryableFailure: mentionMembersRetryableFailure,
+    load: loadMentionRoster,
+  });
   // The picker returns a fresh object every render, but these are
   // useCallback-stable — depend on the functions, not the wrapper.
   const { dismiss: dismissMentionPopover, buildInsert: buildMentionInsert, handleKeyDown: handleMentionKeyDown, detect: detectMentionTrigger } = mention;
@@ -900,7 +921,7 @@ export function MessageInput({
       ],
     }));
   }, [channelAutocompleteCandidates]);
-  const rankedChannels = useRankedComposerSuggestions(channel.query, channelSearchEntries);
+  const rankedChannels = useRankedComposerSuggestions(channel.query, channelSearchEntries, { enabled: channel.show });
   const filteredChannels = useMemo(
     () => (rankedChannels.length > COMPOSER_SUGGESTION_MAX_RESULTS
       ? rankedChannels.slice(0, COMPOSER_SUGGESTION_MAX_RESULTS)
@@ -1067,7 +1088,8 @@ export function MessageInput({
   }, [buildChannelInsert, dismissChannelPopover]);
 
   // File handling
-  const startAttachmentUpload = useCallback(async (
+  const uploadPromisesRef = useRef<Map<string, Promise<string | null>>>(new Map());
+  const runAttachmentUpload = useCallback(async (
     pending: PendingFile,
     origin: { channelId: string; draftCacheKey: string } = {
       channelId: committedComposerOwnershipRef.current?.channelId ?? channelId,
@@ -1129,6 +1151,7 @@ export function MessageInput({
         clientRequestId: pending.uploadClientRequestId,
         previousSession: pending.directUploadSession,
         signal: controller.signal,
+        prepareFile: (file, signal) => prepareAttachmentFileForUpload(file, { signal, mode: pending.imageUploadMode }),
         onPreparedFile: (result) => {
           prepared = result;
           if (result.outcome !== "resized") return;
@@ -1224,8 +1247,25 @@ export function MessageInput({
       }
     }
   }, [channelId, draftPendingFilesCacheKey, isCommittedComposerOwner, resolveDeliveryChannelId]);
+  // One upload per file at a time: a send while the selection-time upload is
+  // still running awaits it instead of aborting and uploading the same bytes
+  // again (#84 review). A finished or failed upload drops its promise, so a
+  // retry starts a new one.
+  const startAttachmentUpload = useCallback((
+    pending: PendingFile,
+    origin?: { channelId: string; draftCacheKey: string },
+    onResized?: (swap: (file: PendingFile) => PendingFile) => void,
+  ) => {
+    const existing = uploadPromisesRef.current.get(pending.id);
+    if (existing) return existing;
+    const started = runAttachmentUpload(pending, origin, onResized).finally(() => {
+      if (uploadPromisesRef.current.get(pending.id) === started) uploadPromisesRef.current.delete(pending.id);
+    });
+    uploadPromisesRef.current.set(pending.id, started);
+    return started;
+  }, [runAttachmentUpload]);
 
-  const addFiles = useCallback((files: FileList | File[], entry: "picker" | "drop" | "paste") => {
+  const addFiles = useCallback((files: FileList | File[], entry: "picker" | "drop" | "paste", imageUploadMode?: ImageUploadMode) => {
     // Compact comment composer: comments are text + anchor, never files —
     // drop drags/pastes/picker input at the single entry point.
     if (variant === "compact") return;
@@ -1244,6 +1284,7 @@ export function MessageInput({
       uploadStatus: "validating",
       uploadProgress: 0,
       uploadClientRequestId: crypto.randomUUID(),
+      imageUploadMode,
     }));
     const provisionalIds = new Set(provisionalFiles.map((file) => file.id));
     const selectionGeneration = attachmentSelectionGenerationRef.current;
@@ -1351,7 +1392,8 @@ export function MessageInput({
       // software keyboard open, and the new attachment row can push the
       // composer below the shrunken visual viewport.
       textareaRef.current?.blur();
-      void addFiles(files, "picker");
+      const mode = e.currentTarget === fileInputRef.current ? "original" : "faster-photo";
+      void addFiles(files, "picker", mode);
     }
     e.currentTarget.value = "";
   }, [addFiles]);
@@ -1447,7 +1489,13 @@ export function MessageInput({
     setContent(val);
     setSelectedMentions((prev) => prev.filter((selected) => mentionStillAppears(val, selected)));
     scheduleAutoResize();
-  }, [scheduleAutoResize]);
+    // A value written without an input event (IME, voice) still moves the caret
+    // here: run the mention trigger so @ opens the candidates just the same.
+    if (!plainText) {
+      const cursor = el.selectionStart ?? val.length;
+      detectMentionTrigger(val.slice(0, cursor), cursor);
+    }
+  }, [detectMentionTrigger, plainText, scheduleAutoResize]);
 
   // The box can change behind our back with no render to notice it, so Send
   // would stay disabled: check whenever the caret moves in it, it gains focus,
@@ -1648,9 +1696,30 @@ export function MessageInput({
 
   const handleSubmit = useCallback(async (e: React.FormEvent | React.KeyboardEvent, options?: { forceAsTask?: boolean }) => {
     // Taken before any await: a tap on Send set it just before this submit.
-    const sentByTouch = touchSendRef.current;
+    const voiceReplay = voiceReplayRef.current;
+    voiceReplayRef.current = null;
+    const sentByTouch = voiceReplay?.sentByTouch ?? touchSendRef.current;
+    options = voiceReplay?.options ?? options;
     touchSendRef.current = false;
     e.preventDefault();
+    if (voiceSendPendingRef.current) return;
+    if (vc.current) {
+      const recording = vc.current;
+      const area = textareaRef.current;
+      const form = area?.form;
+      voiceSendPendingRef.current = true;
+      let finalDraft: string | null = null;
+      try { finalDraft = await recording.s(); }
+      finally { voiceSendPendingRef.current = false; }
+      if (!finalDraft || !area?.isConnected || !form || area.form !== form || !isCommittedComposerOwner(channelId, draftPendingFilesCacheKey)) return;
+      // The native composer reads the textarea on submit. React may not have
+      // painted the final text yet, so give it the settled value synchronously.
+      area.value = finalDraft;
+      voiceReplayRef.current = { sentByTouch, options };
+      try { form.requestSubmit(); }
+      finally { voiceReplayRef.current = null; }
+      return;
+    }
     if (submitDisabled || submitBusy || readChannelConversionBlocked(membershipChannelId)) return;
     // Send what the box shows. Text written into it without an input event
     // since the last sync (a dictation tool that writes without one) is not in
@@ -1667,7 +1736,10 @@ export function MessageInput({
       setError(formatMessage({ id: "message.composer.waitForAttachmentChecks" }));
       return;
     }
-    if (pendingFiles.some((pf) => pf.uploadStatus === "uploading")) {
+    // Files still uploading no longer hold the text back: the message goes
+    // first and the uploads bind to it (#84). Above the server's cap, wait.
+    const uploadingFiles = pendingFiles.filter((pf) => pf.uploadStatus === "uploading");
+    if (uploadingFiles.length > 0 && pendingFiles.length > 20) {
       setError(formatMessage({ id: "message.composer.waitForUploads" }));
       return;
     }
@@ -1675,7 +1747,12 @@ export function MessageInput({
       setError(formatMessage({ id: "message.composer.removeNotAttached" }));
       return;
     }
-    if (pendingFiles.some((pf) => pf.uploadStatus === "error")) {
+    // A failed chip that belongs to a sent message's unfinished bind is
+    // retried by Send itself (it binds to that message, not a new one).
+    const boundRetryFiles = pendingBindRef.current
+      ? pendingFiles.filter((pf) => pendingBindRef.current!.fileIds.has(pf.id))
+      : [];
+    if (pendingFiles.some((pf) => pf.uploadStatus === "error") && boundRetryFiles.length !== pendingFiles.length) {
       setError(formatMessage({ id: "message.composer.removeOrRetryBeforeSend" }));
       return;
     }
@@ -1726,6 +1803,196 @@ export function MessageInput({
       return;
     }
     const uploadedByPendingId = new Map<string, string>();
+    // Two-stage upload (#84): while files are still uploading, the message goes
+    // first with a pending count; the uploads then bind to that same message,
+    // so the text never waits for a slow upload.
+    const pendingBind = pendingBindRef.current;
+    if (
+      pendingBind
+      && pendingBind.channelId === deliveryChannelId
+      && pendingBind.fileIds.size > 0
+      && !hasContent
+      && filesToSend.length > 0
+      && filesToSend.every((pf) => pendingBind.fileIds.has(pf.id))
+    ) {
+      // Retrying a failed bind: bind to the message already sent, never a
+      // second one.
+      try {
+        setError("");
+        const retryIds: string[] = [];
+        for (const pf of filesToSend) {
+          const id = pf.attachmentId
+            ?? pendingBind.ids.get(pf.id)
+            ?? await startAttachmentUpload(pf, {
+              channelId: submittedComposerChannelId,
+              draftCacheKey: submittedDraftPendingFilesCacheKey,
+            });
+          if (!id) throw new Error("attachment upload failed");
+          pendingBind.ids.set(pf.id, id);
+          retryIds.push(id);
+        }
+        await bindMessageAttachments(pendingBind.messageId, retryIds);
+        pendingBindRef.current = null;
+        if (isCommittedComposerOwner(submittedComposerChannelId, submittedDraftPendingFilesCacheKey)) {
+          setPendingFiles([]);
+          saveDraftPendingFiles(draftPendingFilesCacheKeyRef.current, []);
+        }
+      } catch {
+        if (isCommittedComposerOwner(submittedComposerChannelId, submittedDraftPendingFilesCacheKey)) {
+          setError(formatMessage({ id: "message.composer.attachmentsPendingBind" }));
+        }
+      }
+      return;
+    }
+    // A new message takes the box: an earlier bind no longer waits on it.
+    if (pendingBind) pendingBindRef.current = null;
+    const twoStageUpload = !onSendOverride && uploadingFiles.length > 0 && filesToSend.length > 0 && filesToSend.length <= 20;
+    if (twoStageUpload) {
+      const twoStageBaseContent = hasContent
+        ? textToSend
+        : formatMessage({ id: "message.composer.attachmentsOnlyBody" }, { count: filesToSend.length });
+      const { content: twoStageContent, optimisticResolvedQuotes } = buildInlineQuoteSendArtifacts(
+        submittedPendingQuote,
+        twoStageBaseContent,
+      );
+      const twoStageDraft = createOptimisticMessageDraft();
+      const twoStageOptimisticId = twoStageDraft.id;
+      const twoStageAttachments = filesToSend.map((pf, i) => ({
+        id: `optimistic-att-${i}`,
+        filename: pf.file.name,
+        mimeType: pf.file.type,
+        sizeBytes: pf.file.size,
+        width: pf.previewWidth ?? null,
+        height: pf.previewHeight ?? null,
+        localPreviewUrl: getPendingFileLocalPreview(pf),
+        thumbnailUrl: pf.serverThumbnailUrl ?? null,
+      }));
+      addOptimisticMessage({
+        id: twoStageOptimisticId,
+        channelId: deliveryChannelId,
+        randomId: twoStageDraft.randomId,
+        senderType: "user",
+        senderId: currentUser?.id || "",
+        senderName: currentUser?.displayName || currentUser?.name || formatMessage({ id: "message.author.you" }),
+        messageType: "chat",
+        content: twoStageContent,
+        mentions: hasContent ? mentionsToSend : undefined,
+        createdAt: twoStageDraft.createdAt,
+        ...(optimisticResolvedQuotes ? { resolvedQuotes: optimisticResolvedQuotes } : {}),
+        attachments: twoStageAttachments.length > 0 ? twoStageAttachments : undefined,
+      });
+      setError("");
+      setUnresolvedMentionHandles([]);
+      setDeliveryWarnings([]);
+      let twoStageResult: Awaited<ReturnType<typeof sendMessage>>;
+      try {
+        twoStageResult = await sendMessage(
+          deliveryChannelId,
+          twoStageContent,
+          [],
+          submitAsTask || undefined,
+          twoStageOptimisticId,
+          twoStageDraft.randomId,
+          hasContent ? mentionsToSend : undefined,
+          filesToSend.length,
+        );
+      } catch (err) {
+        // The message never landed: nothing to bind. Restore the draft as a
+        // normal failed send; the next submit tries the whole thing again.
+        submittedDraftIntentRef.current = releaseSubmittedDraftIntent(
+          submittedDraftIntentRef.current,
+          submittedDraftIntent,
+        );
+        removeOptimisticMessage(twoStageOptimisticId, deliveryChannelId);
+        const isCurrentComposer = restoreFailedSendDraft(
+          msg,
+          mentionsToSend,
+          submittedComposerChannelId,
+          submittedDraftPendingFilesCacheKey,
+        );
+        if (submittedPendingQuote && !getPendingComposerQuote(submittedComposerChannelId)) {
+          setPendingComposerQuote(submittedComposerChannelId, submittedPendingQuote);
+        }
+        if (isCurrentComposer) {
+          setPendingFiles(filesToSend);
+          setError(formatMessage({ id: "message.composer.failedToSendMessage" }));
+        }
+        console.error("Two-stage message create failed:", err);
+        return;
+      }
+      onChannelResolved?.(deliveryChannelId);
+      sentReference?.onSent();
+      setPendingMentionActions(twoStageResult.pendingMentionActions);
+      setUnresolvedMentionHandles(twoStageResult.unresolvedMentionHandles ?? []);
+      setDeliveryWarnings(twoStageResult.deliveryWarnings ?? []);
+      if (alsoCreateTask) setAlsoCreateTask(false);
+      // The text went as a real message: the box lets it go now, while the
+      // photos finish in the background and bind to that message.
+      const submittedBox = textareaRef.current;
+      if (submittedBox) {
+        lastSyncedValueRef.current = submittedBox.value;
+        submittedBox.style.height = "";
+        if (!(e.type === "keydown" || sentByTouch)) submittedBox.blur();
+      }
+      setContent("");
+      setSelectedMentions([]);
+      clearDraft(channelId);
+      if (submittedPendingQuote) clearPendingComposerQuote(submittedComposerChannelId);
+      saveDraftPendingFiles(draftPendingFilesCacheKeyRef.current, []);
+      setPendingFiles([]);
+      dismissMentionPopover();
+      dismissChannelPopover();
+      cancelScheduledAutoResize();
+      // The text is out. Upload the files and bind them to that message; what
+      // fails comes back as retryable chips and Send binds them there.
+      const boundIds: string[] = [];
+      const idsByFile = new Map<string, string>();
+      const failedFiles: PendingFile[] = [];
+      for (const pf of filesToSend) {
+        const id = pf.attachmentId ?? await startAttachmentUpload(pf, {
+          channelId: submittedComposerChannelId,
+          draftCacheKey: submittedDraftPendingFilesCacheKey,
+        });
+        if (id) {
+          boundIds.push(id);
+          idsByFile.set(pf.id, id);
+        } else {
+          failedFiles.push(pf);
+        }
+      }
+      let bound = true;
+      if (boundIds.length > 0) {
+        try {
+          await bindMessageAttachments(twoStageResult.messageId, boundIds);
+        } catch {
+          bound = false;
+        }
+      }
+      if (bound && failedFiles.length === 0) {
+        pendingBindRef.current = null;
+        return;
+      }
+      const retryFiles = bound ? failedFiles : filesToSend;
+      const retryIds = new Map<string, string>();
+      for (const pf of retryFiles) {
+        const id = idsByFile.get(pf.id);
+        if (id) retryIds.set(pf.id, id);
+      }
+      pendingBindRef.current = {
+        channelId: deliveryChannelId,
+        messageId: twoStageResult.messageId,
+        fileIds: new Set(retryFiles.map((pf) => pf.id)),
+        ids: retryIds,
+      };
+      const restoredFiles = retryFiles.map((pf) => ({ ...pf, uploadStatus: "error" as const, uploadCanRetry: true }));
+      if (isCommittedComposerOwner(submittedComposerChannelId, submittedDraftPendingFilesCacheKey)) {
+        setPendingFiles(restoredFiles);
+        setError(formatMessage({ id: "message.composer.attachmentsPendingBind" }));
+      } else {
+        saveDraftPendingFiles(submittedDraftPendingFilesCacheKey, restoredFiles);
+      }
+      return;
+    }
     const queuedFiles = filesToSend.filter((file) => file.uploadStatus === "queued");
     if (queuedFiles.length > 0) {
       // A resized photo's original preview URL is revoked: the optimistic row must use the resized file's.
@@ -1954,7 +2221,7 @@ export function MessageInput({
     clearDraft, dismissMentionPopover, dismissChannelPopover,
     cancelScheduledAutoResize, onWillSend, addOptimisticMessage, currentUser,
     conversionBlockedMessage, sendMessage, onChannelResolved, setAlsoCreateTask,
-    removeOptimisticMessage, quoteReplyEnabled,
+    removeOptimisticMessage, quoteReplyEnabled, bindMessageAttachments,
   ]);
 
   const clearPendingMentionActionRemovalTimers = useCallback((resolutionId?: string) => {
@@ -2244,9 +2511,20 @@ export function MessageInput({
   );
   const composing = content.trim().length > 0 || pendingFiles.length > 0;
   const canSubmit = composing || (allowEmptySubmit && Boolean(onSendOverride));
-  const submitBlocked = !canSubmit || hasValidatingAttachments || hasUploadingAttachments || hasFailedAttachments || submitDisabled || submitBusy || conversionBlocked;
+  // Files still uploading no longer disable Send: the message goes first and
+  // they bind to it (#84). A failed chip also stays sendable while it belongs
+  // to a sent message's unfinished bind (Send binds it there).
+  const twoStageEligible = !onSendOverride && pendingFiles.length > 0 && pendingFiles.length <= 20;
+  const bindRetryFiles = pendingBindRef.current
+    ? pendingFiles.filter((pf) => pendingBindRef.current!.fileIds.has(pf.id))
+    : [];
+  const submitBlocked = !canSubmit
+    || hasValidatingAttachments
+    || (hasUploadingAttachments && !twoStageEligible)
+    || (hasFailedAttachments && bindRetryFiles.length !== pendingFiles.length)
+    || submitDisabled || submitBusy || conversionBlocked;
   // Stryker disable next-line ConditionalExpression,LogicalOperator: spinner state is covered by MessageInput DOM tests; generated mutants hang tsx.
-  const showSubmitSpinner = submitBusy || hasValidatingAttachments || hasUploadingAttachments;
+  const showSubmitSpinner = submitBusy || hasValidatingAttachments || (hasUploadingAttachments && !twoStageEligible);
   // As task on: the send button and the input say the next message becomes a task (screen readers too).
   const sendLabel = alsoCreateTask ? formatMessage({ id: "message.composer.sendAsTaskTooltip" }) : formatMessage({ id: "message.composer.send" });
   const submitTitle = conversionBlocked ? conversionBlockedMessage : submitBusy
@@ -2528,10 +2806,9 @@ export function MessageInput({
             rows={1}
           />
           <ComposerToolbar>
-            {variant === "compact" ? (
-              <div />
-            ) : (
-              <ComposerActions>
+            <ComposerActions>
+              {variant !== "compact" && (
+                <>
                 <Tooltip content={formatMessage({ id: "message.composer.attachImage" })}>
                 <ComposerIconButton
                   onPointerDown={preventToolbarButtonPointerDownBlur}
@@ -2552,8 +2829,14 @@ export function MessageInput({
                   <Paperclip size={18} />
                 </ComposerIconButton>
                 </Tooltip>
-              </ComposerActions>
-            )}
+                </>
+              )}
+              <Tooltip content={vs==="r"?"实时识别中，点击结束":vs==="b"?"收尾校对中…":"中文实时语音输入"}>
+                <ComposerIconButton onPointerDown={preventToolbarButtonPointerDownBlur} onClick={tv} disabled={vs==="b"} data-slot="button" data-testid="composer-voice-input" aria-label="中文语音输入" className={vs==="r"?"text-red-500 animate-pulse":vs==="b"?"text-blue-500 animate-pulse":undefined}>
+                  {vs==="r"?<Square size={16} />:<Mic size={18} />}
+                </ComposerIconButton>
+                </Tooltip>
+            </ComposerActions>
             <div className="flex items-center gap-2">
               {sendKey === "mod_enter" && composing ? <ComposerSendKeyHint /> : null}
               {showTaskButton && (
@@ -2583,7 +2866,7 @@ export function MessageInput({
                 data-slot="button"
                 onPointerDown={preventSendButtonPointerDownBlur}
                 onTouchEnd={handleSendTouchEnd}
-                disabled={submitBlocked}
+                disabled={submitBlocked && !vc.current}
                 aria-label={submitLabel}
               >
                 {submitIcon}

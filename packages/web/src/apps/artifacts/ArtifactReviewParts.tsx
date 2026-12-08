@@ -4,7 +4,7 @@ import type { RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useIntl } from "react-intl";
 import { useShortcut } from "../../features/shortcuts";
-import { ChevronDown, EllipsisVertical, MonitorSmartphone, Pencil, Redo2, SquareDashedMousePointer, Trash2, Undo2 } from "lucide-react";
+import { EllipsisVertical, Pencil, Redo2, SquareDashedMousePointer, Trash2, Undo2 } from "lucide-react";
 import {
   Badge,
   Banner,
@@ -24,7 +24,7 @@ import {
   Text,
 } from "@botiverse/raft-ui";
 import { CommentIcon } from "@botiverse/ricons";
-import { CommentCard, CommentCardMeta, PopoverBody, PanelSplitAction, PanelSplitActionMenu, PanelSplitActionToggle } from "@botiverse/raft-ui/wip";
+import { CommentCard, CommentCardMeta, PopoverBody } from "@botiverse/raft-ui/wip";
 
 import Tooltip from "../../components/ui/Tooltip";
 import { useArtifactPhoneLayout } from "./artifactPhoneLayout";
@@ -109,9 +109,9 @@ export function ArtifactReviewHeaderActions({ onReportDisplay = null }: {
         </Button>
       ) : null}
       {write ? <CommentsWriteButton write={write} buttonRef={toggleRef} /> : (
-        <PanelSplitAction aria-label={formatMessage({ id: "artifacts.comments.title" })}>
+        <>
           <Tooltip content={label}>
-            <PanelSplitActionToggle
+            <PanelToggleAction
               ref={toggleRef}
               aria-label={label}
               pressed={status !== "browsing"}
@@ -119,10 +119,10 @@ export function ArtifactReviewHeaderActions({ onReportDisplay = null }: {
               data-testid="artifact-review-toggle"
             >
               <SquareDashedMousePointer />
-            </PanelSplitActionToggle>
+            </PanelToggleAction>
           </Tooltip>
           <CommentMenu onReportDisplay={onReportDisplay} />
-        </PanelSplitAction>
+        </>
       )}
     </>
   );
@@ -162,58 +162,34 @@ function CommentsWriteButton({ write, buttonRef }: { write: () => void; buttonRe
  * header says how many there are, as the DS's gray number (Badge: a count nobody is called by is
  * plain Space Mono, `foreground-hint`, never the pink sticker), none at 0.
  */
-function CommentMenu({ onReportDisplay }: { onReportDisplay: (() => void) | null }) {
+function CommentMenu({ onReportDisplay: _onReportDisplay }: { onReportDisplay: (() => void) | null }) {
   const { formatMessage } = useIntl();
   const comments = useArtifactComments();
   const setPanelOpen = comments?.setPanelOpen;
-  const showAll = useCallback(() => {
-    trackArtifactViewerAction("comments_open");
-    setPanelOpen?.(true);
-  }, [setPanelOpen]);
-  // Doesn't display well here hands focus to the comment list's box: closing, the menu doesn't take it back to the ▾.
-  const handsFocus = useRef(false);
-  const reportDisplay = useCallback(() => {
-    handsFocus.current = true;
-    onReportDisplay?.();
-  }, [onReportDisplay]);
-  const finalFocus = useCallback(() => {
-    const toTrigger = !handsFocus.current;
-    handsFocus.current = false;
-    return toTrigger;
-  }, []);
+  const open = comments?.panelOpen ?? false;
+  const toggleAll = useCallback(() => {
+    const next = !open;
+    if (next) trackArtifactViewerAction("comments_open");
+    setPanelOpen?.(next);
+  }, [open, setPanelOpen]);
   if (!comments) return null;
   const count = commentCount(comments);
   const label = count > 0 ? formatMessage({ id: "artifacts.comments.toggle" }, { count }) : formatMessage({ id: "artifacts.comments.title" });
   return (
-    <DropdownMenu>
-      <Tooltip content={label}>
-        <DropdownMenuTrigger
-          render={(
-            <PanelSplitActionMenu
-              aria-label={label}
-              // The menu part is a chevron's width; with the number it takes the number's too.
-              className={count > 0 ? "w-auto gap-0.5 px-1 md:pointer-fine:w-auto" : undefined}
-              data-testid="artifact-review-comment-menu"
-            >
-              {count > 0 ? <CommentCountNumber count={count} /> : null}
-              <ChevronDown aria-hidden />
-            </PanelSplitActionMenu>
-          )}
-        />
-      </Tooltip>
-      <DropdownMenuContent side="bottom" align="end" finalFocus={finalFocus} aria-label={formatMessage({ id: "artifacts.comments.title" })}>
-        <DropdownMenuItem onClick={showAll} data-testid="artifact-review-show-all">
-          <CommentIcon />
-          {formatMessage({ id: "artifacts.comments.showAll" }, { count })}
-        </DropdownMenuItem>
-        {onReportDisplay ? (
-          <DropdownMenuItem onClick={reportDisplay} data-testid="artifact-review-display-report">
-            <MonitorSmartphone />
-            {formatMessage({ id: "artifacts.menu.displayReport" })}
-          </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Tooltip content={label}>
+      <Button
+        variant="ghost"
+        size="md"
+        aria-label={label}
+        aria-pressed={open}
+        onClick={toggleAll}
+        className={open ? "gap-1 px-2 bg-layer-active text-foreground" : "gap-1 px-2"}
+        data-testid="artifact-show-all-comments-button"
+      >
+        <CommentIcon />
+        {count > 0 ? <CommentCountNumber count={count} /> : null}
+      </Button>
+    </Tooltip>
   );
 }
 

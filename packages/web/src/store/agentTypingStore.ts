@@ -23,6 +23,8 @@ export interface AgentTypingEntry {
   startedAt: number;
   /** Local ms after which the entry is dropped without a refresh. */
   deadline: number;
+  /** #91: the real step the agent is on, when the server can name one. */
+  statusText?: string;
 }
 
 interface AgentTypingState {
@@ -151,15 +153,28 @@ export const useAgentTypingStore = create<AgentTypingState>((set, get) => {
       const deadline = localTypingDeadline(event.expiresAt, now);
       const parentMessageId = event.parentMessageId ?? null;
       if (index >= 0) {
-        // A refresh: same place in line, new deadline.
+        // A refresh: same place in line, new deadline (and the latest step).
         const next = [...entries];
-        next[index] = { ...entries[index], parentMessageId, deadline };
+        next[index] = {
+          ...entries[index],
+          parentMessageId,
+          deadline,
+          ...(event.statusText !== undefined ? { statusText: event.statusText } : {}),
+        };
         commit(withChannel(byChannel, event.channelId, next));
         return;
       }
       commit(withChannel(byChannel, event.channelId, [
         ...entries,
-        { agentId: event.agentId, callId: event.callId, channelId: event.channelId, parentMessageId, startedAt: now, deadline },
+        {
+          agentId: event.agentId,
+          callId: event.callId,
+          channelId: event.channelId,
+          parentMessageId,
+          startedAt: now,
+          deadline,
+          ...(event.statusText !== undefined ? { statusText: event.statusText } : {}),
+        },
       ]));
     },
     clearForMessage: (agentId, channelId, parentMessageId) => {
@@ -240,6 +255,7 @@ export function readAgentTypingEvent(payload: unknown): AgentTypingEvent | null 
     callId: data.callId,
     state: data.state,
     expiresAt,
+    ...(typeof data.statusText === "string" && data.statusText.trim() ? { statusText: data.statusText.trim() } : {}),
   };
 }
 

@@ -5,7 +5,7 @@
  * and the server is not the bottleneck. Large camera photos are the bulk of
  * the slow uploads, so they are scaled down before they are sent.
  *
- * The rule (product decision, no user toggle):
+ * The default rule (used for dropped and pasted files):
  *   - only JPEG / WebP (by MIME; by .jpg/.jpeg/.webp when the MIME is empty),
  *     and only at >= 3 MiB;
  *   - decoded with EXIF orientation applied, scaled so the long edge is at
@@ -40,10 +40,19 @@ export const IMAGE_RESIZE_TIMEOUT_MS = 15_000;
 export const IMAGE_RESIZE_QUEUE_TIMEOUT_MS = 60_000;
 
 export type ResizableImageType = "image/jpeg" | "image/webp";
+export type ImageUploadMode = "faster-photo" | "original";
+
+const DEFAULT_RESIZE = {
+  minBytes: IMAGE_RESIZE_MIN_BYTES,
+  maxLongEdge: IMAGE_RESIZE_MAX_LONG_EDGE,
+  quality: IMAGE_RESIZE_QUALITY,
+};
+// A lower threshold and smaller copy only when the media picker selected a JPEG.
+const FASTER_PHOTO_RESIZE = { minBytes: 1024 * 1024, maxLongEdge: 1920, quality: 0.82 };
 
 export type ImageResizeOutcome =
   | "resized"
-  | "not_eligible"      // not JPEG/WebP, under 3 MiB, or too large to decode safely
+  | "not_eligible"      // original requested, or type/size outside the selected resize rule
   | "already_prepared"  // the output of an earlier resize (a retry)
   | "unsupported"       // no createImageBitmap / canvas in this browser
   | "decode_failed"
@@ -95,9 +104,11 @@ export function resizableImageType(file: Pick<File, "type" | "name">): Resizable
 }
 
 export function isImageResizeCandidate(file: File): boolean {
-  return resizableImageType(file) !== null
-    && file.size >= IMAGE_RESIZE_MIN_BYTES
-    && file.size <= IMAGE_RESIZE_MAX_INPUT_BYTES;
+  return resizableImageType(file) !== null && isSafeResizeSize(file, DEFAULT_RESIZE.minBytes);
+}
+
+function isSafeResizeSize(file: File, minBytes: number): boolean {
+  return file.size >= minBytes && file.size <= IMAGE_RESIZE_MAX_INPUT_BYTES;
 }
 
 /** Long edge capped at `maxLongEdge`, aspect kept, never upscaled. */
@@ -206,9 +217,10 @@ async function encodeAs(
   width: number,
   height: number,
   type: ResizableImageType,
+  quality: number,
 ): Promise<Blob | null> {
   try {
-    const blob = await codec.encode(image, width, height, type, IMAGE_RESIZE_QUALITY);
+    const blob = await codec.encode(image, width, height, type, quality);
     return blob && blob.type === type && blob.size > 0 ? blob : null;
   } catch {
     return null;
@@ -219,6 +231,7 @@ async function resize(
   file: File,
   type: ResizableImageType,
   codec: ImageResizeCodec,
+  settings: typeof DEFAULT_RESIZE,
   abandoned: () => boolean,
 ): Promise<PreparedAttachmentFile> {
   let image: DecodedImage;
@@ -231,12 +244,12 @@ async function resize(
     // Timed out (or cancelled) during the decode: release the bitmap now rather than encode for nobody.
     if (abandoned()) throw new ResizeFailure("timeout");
     if (!(image.width > 0 && image.height > 0)) throw new ResizeFailure("decode_failed");
-    const { width, height } = resizedDimensions(image.width, image.height);
+    const { width, height } = resizedDimensions(image.width, image.height, settings.maxLongEdge);
     let outputType: ResizableImageType = type;
-    let blob = await encodeAs(codec, image, width, height, type);
+    let blob = await encodeAs(codec, image, width, height, type, settings.quality);
     if (!blob && type === "image/webp") {
       outputType = "image/jpeg";
-      blob = await encodeAs(codec, image, width, height, outputType);
+      blob = await encodeAs(codec, image, width, height, outputType, settings.quality);
     }
     if (!blob) throw new ResizeFailure("encode_failed");
     if (blob.size >= file.size * IMAGE_RESIZE_MAX_RATIO) throw new ResizeFailure("not_smaller");
@@ -278,6 +291,7 @@ export async function prepareAttachmentFileForUpload(
   options: Readonly<{
     /** null = this browser cannot resize. Defaults to the real browser codec. */
     codec?: ImageResizeCodec | null;
+    mode?: ImageUploadMode;
     timeoutMs?: number;
     queueTimeoutMs?: number;
     /** A cancelled upload leaves the queue (or drops its encode) at once. */
@@ -286,8 +300,10 @@ export async function prepareAttachmentFileForUpload(
 ): Promise<PreparedAttachmentFile> {
   const original = (outcome: ImageResizeOutcome): PreparedAttachmentFile => ({ file, outcome, originalBytes: file.size });
   if (preparedFiles.has(file)) return original("already_prepared");
+  if (options.mode === "original") return original("not_eligible");
   const type = resizableImageType(file);
-  if (!type || !isImageResizeCandidate(file)) return original("not_eligible");
+  const settings = options.mode === "faster-photo" && type === "image/jpeg" ? FASTER_PHOTO_RESIZE : DEFAULT_RESIZE;
+  if (!type || !isSafeResizeSize(file, settings.minBytes)) return original("not_eligible");
   let codec: ImageResizeCodec | null;
   try {
     codec = options.codec !== undefined ? options.codec : browserImageResizeCodec();
@@ -317,7 +333,7 @@ export async function prepareAttachmentFileForUpload(
       if (settled) return; // Gave up while queued: skip the decode entirely.
       clearTimeout(timer);
       timer = setTimeout(() => finish(original("timeout")), options.timeoutMs ?? IMAGE_RESIZE_TIMEOUT_MS);
-      const result = await resize(file, type, resizeCodec, () => settled).catch((error: unknown) => (
+      const result = await resize(file, type, resizeCodec, settings, () => settled).catch((error: unknown) => (
         original(error instanceof ResizeFailure ? error.outcome : "error")
       ));
       finish(result);

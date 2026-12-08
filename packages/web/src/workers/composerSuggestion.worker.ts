@@ -1,4 +1,4 @@
-import { rankComposerSuggestions } from "../utils/composerSuggestionSearch";
+import { ensureComposerPinyinLoaded, rankComposerSuggestions } from "../utils/composerSuggestionSearch";
 import type { ComposerSuggestionSearchEntry, ComposerSuggestionSearchField } from "../utils/composerSuggestionSearch";
 
 interface ComposerSuggestionWorkerEntry {
@@ -22,7 +22,7 @@ interface ComposerSuggestionWorkerResponse {
 
 let cachedEntries: ComposerSuggestionSearchEntry<number>[] = [];
 
-self.onmessage = (event: MessageEvent<ComposerSuggestionWorkerRequest>) => {
+self.onmessage = async (event: MessageEvent<ComposerSuggestionWorkerRequest>) => {
   const message = event.data;
   if (message.type !== "rank") return;
 
@@ -34,6 +34,7 @@ self.onmessage = (event: MessageEvent<ComposerSuggestionWorkerRequest>) => {
       tier: entry.tier,
     }));
   }
+  await ensureComposerPinyinLoaded();
   const indexes = rankComposerSuggestions(message.query, cachedEntries);
   const response: ComposerSuggestionWorkerResponse = {
     type: "ranked",

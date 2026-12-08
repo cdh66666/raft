@@ -75,6 +75,7 @@ export function AgentRackSlot({
         <AvatarSlot
           context="compact-row"
           type="agent"
+          agentId={agent.id}
           agentAvatarUrl={agent.avatarUrl}
           badge={<AgentActivityDot agentId={agent.id} size="sm" />}
         />

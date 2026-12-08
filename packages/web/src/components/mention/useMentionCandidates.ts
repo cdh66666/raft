@@ -85,6 +85,6 @@ export function useMentionCandidates(source: MentionSource, { open, query }: { o
   const remote = useAudienceCandidates(audience, open, query);
   const pool = local ?? remote.pool;
   const entries = useMemo(() => createMentionCandidateSearchEntries(pool), [pool]);
-  const ranked = useRankedComposerSuggestions(query, entries);
+  const ranked = useRankedComposerSuggestions(query, entries, { enabled: open });
   return remote.exact ?? ranked;
 }

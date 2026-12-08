@@ -6,6 +6,7 @@ import type { AvatarBadgeOffset, AvatarSize, Presence } from "@botiverse/raft-ui
 import { AgentAvatar } from "../agent/PixelAvatar";
 import { PersonAvatar } from "../member/PersonAvatar";
 import { useMediaQuery } from "../../hooks/effectPrimitives";
+import { AgentQuotaBadge } from "../machine/AgentQuotaBars";
 
 /**
  * Product identity adapter. A context names where an identity sits and maps
@@ -127,6 +128,8 @@ export interface AvatarSlotProps {
   corner?: ReactNode;
   /** Trusted preview content can supply an uncommitted upload without replacing the themed frame. */
   children?: ReactNode;
+  /** The agent this face belongs to: when set, two quota strips (5-hour, week) sit on its top edge. */
+  agentId?: string;
   /** Additional classes — appended to the outer container. Useful for
    *  callsite-specific tweaks (e.g. `grayscale opacity-60` for deactivated
    *  agents). Do not use this to add a background color or a size: the
@@ -218,6 +221,7 @@ function AvatarSlotFrame({
   corner,
   children,
   className = "",
+  agentId,
 }: AvatarSlotProps & { size: AvatarSize }) {
   let content: ReactNode;
   if (children !== undefined) {
@@ -238,7 +242,7 @@ function AvatarSlotFrame({
   // workspace", the same tile as the rail and the phone's Home pill); an app
   // without a logo keeps the default identity sticker.
   const workspaceTile = type === "server";
-  return (
+  const avatar = (
     <Avatar
       size={size}
       type={type === "agent" ? "agent" : "human"}
@@ -261,5 +265,12 @@ function AvatarSlotFrame({
       ) : null}
       {corner}
     </Avatar>
+  );
+  if (!agentId) return avatar;
+  return (
+    <span className="relative inline-flex shrink-0" data-agent-quota-avatar={agentId}>
+      <span className="pointer-events-none absolute inset-x-[1px] top-0 z-raised"><AgentQuotaBadge agentId={agentId} /></span>
+      {avatar}
+    </span>
   );
 }
