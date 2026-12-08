@@ -13,9 +13,16 @@
   「固定镜像 + 补丁的隔离启动冒烟通过」这一已签字结论。
 - 解除条件：单独开任务，在基线上定位该文件的选择/照片类型分支并修复，修复后重跑全量类型检查。
 
-## 2. 隔离冒烟与授权队列尚未在同一临时环境串通
+## 2. 隔离冒烟与授权队列串联 —— 已解除（2026-12-09 01:08–01:11 北京）
 
-- 现状：`iso_smoke.py` 的回执格式已对齐并在真实临时栈跑通（pass，probe exit 0，health 200，auth 401）；
-  授权队列的并发/失败态/撤销已在 Oscar 的本地 PostgreSQL 兼容测试库通过。
-- 未完成：两者在**同一临时环境**里串起来（队列执行一次真实冒烟，且不接正式发布入口）。
-- 处置：串通前不接正式站、不切发布入口。解除条件：Oscar 给出串联回执并复核。
+- 执行：把 Oscar 的候选包（14 个文件）应用到干净检出的固定基线 `b4cf2d44`（独立 worktree，
+  `corepack pnpm install --frozen-lockfile`），在 `packages/server` 以
+  `RAFT_TEST_PGLITE_TEMPLATE=off`、`RAFT_EXECUTION_TEST_ISO=<iso_smoke.py 绝对路径>` 运行
+  `vitest run --config vitest.execution-grants.config.ts -t "registered worker runs one real isolated smoke"`。
+- 结果：**测试通过，退出码 0**（1 passed / 1 skipped，198s）。
+  - 同一授权并发排三次只生成一条队列项，两个 Worker 同时取只执行一次；
+  - 真实包装器被 Worker 以 `python -I -c runpy` 调用，**临时栈只创建 1 次**；
+  - 探针容器 `Exited (0)`，`HEALTH=200`、`AUTH_ME=401`、`PROBE_OK`；
+  - 未登记版本 `deadbeef` 以退出码 3 进入失败态，之后不再被领取；
+  - 清理：`compose.one` 404，无残留候选容器（含 one-off）。
+- 边界：仍是临时栈 + PGlite 测试库，不接正式站、不切发布入口；执行器凭据留在执行环境。
