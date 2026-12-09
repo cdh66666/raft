@@ -49,6 +49,7 @@ import MainLayout from "./components/layout/MainLayout";
 import MessageSelectionShortcut from "./components/message/MessageSelectionShortcut";
 import DesktopNativeNotifications from "./notifications/desktopNative/DesktopNativeNotifications";
 import NotificationRuntime from "./notifications/NotificationRuntime";
+import { FloatingDecisions } from "./components/actions/FloatingDecisions";
 import {
   MAX_AUTH_RESTORE_MS,
   getAuthBootstrapView,
@@ -1499,6 +1500,7 @@ export function AppShell() {
       <NavigationDepthTracker />
       {/* Raft Desktop only: notifications. */}
       <DesktopNativeNotifications />
+      <FloatingDecisions />
       {/* Signed in: presence report, read retraction, badge (web and desktop). */}
       {user ? <NotificationRuntime key={user.id} /> : null}
       <EnvironmentDevOverlay />

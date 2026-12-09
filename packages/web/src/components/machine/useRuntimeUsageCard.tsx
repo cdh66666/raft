@@ -51,6 +51,8 @@ export interface RuntimeUsageCardSubject {
 export type RuntimeUsageCardProps = Omit<RuntimeUsageCardSubject, "client" | "authClient"> & {
   client?: RuntimeAccountUsageClient;
   authClient?: RuntimeAuthClient;
+  /** The rack's hover card reads its windows as what is LEFT (the Computers page's quota lines). */
+  showRemaining?: boolean;
 };
 
 /**
@@ -71,7 +73,10 @@ export function useRuntimeUsageCard({
   visible,
   onClose,
   onAuthDialog,
+  showRemaining = false,
 }: RuntimeUsageCardSubject & {
+  /** The rack's hover card reads its windows as what is LEFT (the Computers page's quota lines). */
+  showRemaining?: boolean;
   /** The card is on screen: only then does the refresh countdown tick. */
   visible: boolean;
   /** The card's close button; a card without one has no close of its own. */
@@ -343,6 +348,7 @@ export function useRuntimeUsageCard({
       onClose={onClose}
       auth={surfaceAuth}
       runtimeName={getRuntimeDisplayName(runtimeId)}
+      showRemaining={showRemaining}
       limitReset={surfaceLimitReset}
       claudeLimitReset={claude.surface}
       note={note}

@@ -13,6 +13,7 @@ import { z } from "zod";
 import { lazySchema } from "./lazySchema";
 
 export const ATTACHMENT_UPLOAD_MAX_SIZE_BYTES = 200 * 1024 * 1024;
+export const WEB_ATTACHMENT_UPLOAD_MAX_SIZE_BYTES = 500_000_000;
 
 export const attachmentUploadIdSchema = lazySchema("attachmentUploadIdSchema", () => z.uuid().meta({ id: "AttachmentUploadId" }));
 export const attachmentIdSchema = lazySchema("attachmentIdSchema", () => z.uuid().meta({ id: "AttachmentId" }));
@@ -37,7 +38,7 @@ export const attachmentSchema = lazySchema("attachmentSchema", () => z.strictObj
   id: attachmentIdSchema,
   filename: z.string().min(1).max(255),
   mimeType: z.string().min(1).max(255).nullable(),
-  sizeBytes: z.int().nonnegative().max(ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
+  sizeBytes: z.int().nonnegative().max(WEB_ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
   thumbnailUrl: z.url().nullable(),
 }).meta({ id: "AttachmentUploadResponse" }));
 
@@ -54,7 +55,7 @@ export const attachmentUploadRecoverySchema = lazySchema("attachmentUploadRecove
   uploadId: attachmentUploadIdSchema,
   filename: z.string().min(1).max(255),
   mimeType: z.string().min(1).max(255),
-  sizeBytes: z.int().positive().max(ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
+  sizeBytes: z.int().positive().max(WEB_ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
   state: z.enum(["pending", "verifying"]),
   expiresAt: z.iso.datetime(),
 }).meta({ id: "AttachmentUploadRecoveryView" }));
@@ -88,6 +89,7 @@ export const attachmentMonthlyUploadSchema = lazySchema("attachmentMonthlyUpload
  * it never grows) plus the monthly quota, null where none applies (Pro).
  */
 export const webAttachmentUploadCapabilitiesSchema = lazySchema("webAttachmentUploadCapabilitiesSchema", () => attachmentUploadCapabilitiesSchema.extend({
+  maxBytes: z.int().positive().max(WEB_ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
   monthlyUpload: attachmentMonthlyUploadSchema.nullable(),
 }).meta({ id: "WebAttachmentUploadCapabilities" }));
 
@@ -98,6 +100,10 @@ export const createAttachmentUploadSessionRequestSchema = lazySchema("createAtta
   sizeBytes: z.int().positive().max(ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
   clientRequestId: z.uuid(),
 }).meta({ id: "CreateAttachmentUploadSessionRequest" }));
+
+export const createWebAttachmentUploadSessionRequestSchema = lazySchema("createWebAttachmentUploadSessionRequestSchema", () => createAttachmentUploadSessionRequestSchema.extend({
+  sizeBytes: z.int().positive().max(WEB_ATTACHMENT_UPLOAD_MAX_SIZE_BYTES),
+}).meta({ id: "WebCreateAttachmentUploadSessionRequest" }));
 
 export const listAttachmentUploadSessionsPathParamsSchema = lazySchema("listAttachmentUploadSessionsPathParamsSchema", () => z.strictObject({
   channelId: z.uuid(),
@@ -255,7 +261,7 @@ export const attachmentUploadContract = {
     path: "/api/attachments/upload-sessions",
     operationId: "createAttachmentUploadSession",
     summary: "Create a direct attachment upload session",
-    requestBody: createAttachmentUploadSessionRequestSchema,
+    requestBody: createWebAttachmentUploadSessionRequestSchema,
     responses: {
       201: { description: "Upload session created", schema: createAttachmentUploadSessionResponseSchema },
       400: { description: "Invalid upload request", schema: invalidUploadRequestErrorSchema },

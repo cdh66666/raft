@@ -41,7 +41,8 @@ export function rackRuntimeColumns(machines: readonly Machine[]): RackRuntimeCol
   for (const runtimeId of present) {
     const provider = usageProviderForRuntime(runtimeId);
     if (!provider) other.push(runtimeId);
-    else if (!usage.some((column) => column.provider === provider)) usage.push({ provider, runtimeId });
+    // The Computers page shows one allowance only: Gemini (Antigravity).
+    else if (/antigravity/i.test(String(provider)) && !usage.some((column) => column.provider === provider)) usage.push({ provider, runtimeId });
   }
   return { usage, other };
 }
@@ -98,7 +99,22 @@ export type RackRuntimeCell =
     attention: BulkRuntimeUsageSummary | null;
     /** The account reports a model's own window: the cell's second line. */
     model: RackModelLine | null;
+    /**
+     * Antigravity's two Gemini windows as two lines (5 hours, then the week):
+     * the Computers page names them, so each reads its own number instead of
+     * a maximum drawn twice (#92).
+     */
+    quotaLines: [RackQuotaLine, RackQuotaLine] | null;
   };
+
+/** One of the two Gemini windows a Computer's Antigravity account reports. */
+export interface RackQuotaLine {
+  key: "session" | "week";
+  /** Whole percent used; 100 once its limit is reached. */
+  used: number;
+  usedUp: boolean;
+  resetsAt: string | null;
+}
 
 function usedOf(summary: BulkRuntimeUsageSummary | null): number | null {
   if (summary?.kind === "used") return summary.percent;
@@ -158,6 +174,52 @@ function summarizeAccount(snapshot: RuntimeAccountUsageSnapshot, account: Runtim
   return summarizeRuntimeUsage({ ...snapshot, accounts: [account] });
 }
 
+/** The labels OAR gives the two windows the Computers page shows: English as runtimeUsageText's sets name them, and the same words in Chinese. */
+const FIVE_HOUR_LABEL = /^(?:Current session|5 hours|Codex · 5 hours)$/i;
+const WEEK_LABEL = /^(?:Current week \(all models\)|1 week|Codex · 1 week|Weekly included usage)$/i;
+const SESSION_WORDS = /session|five\s*[- ]?hours?|5\s*[-–]?\s*h(?:ours?|r)?\b|5\s*小时|五\s*小时/i;
+const WEEK_WORDS = /week|7\s*[- ]?day|本周|每周|一周|周额度/i;
+
+/** Whether a window's label names the 5-hour window, the weekly one, or neither. */
+function quotaWindowKind(label: string): "session" | "week" | null {
+  if (FIVE_HOUR_LABEL.test(label) || SESSION_WORDS.test(label)) return "session";
+  if (WEEK_LABEL.test(label) || WEEK_WORDS.test(label)) return "week";
+  return null;
+}
+
+/**
+ * One of the Gemini account's two windows (the 5-hour, or the weekly): among
+ * the Gemini-scoped windows when it reports any (so Claude/GPT's groups never
+ * stand in), else all of them; the tightest when several match. Null when the
+ * account reports no such window.
+ */
+function quotaLineOf(account: RuntimeAccountUsageAccount, key: "session" | "week"): RackQuotaLine | null {
+  const readable = account.windows.filter((window) => window.status !== "parse_unavailable");
+  const gemini = readable.filter((window) => window.scope?.kind === "models" && /gemini/i.test(window.scope.name ?? ""));
+  const pool = gemini.length > 0 ? gemini : readable;
+  let tightest: RackQuotaLine | null = null;
+  for (const window of pool) {
+    if (quotaWindowKind(window.label ?? "") !== key) continue;
+    const usedUp = window.status === "limit_reached";
+    if (!usedUp && typeof window.usedRatio !== "number") continue;
+    const line: RackQuotaLine = {
+      key,
+      used: usedUp ? 100 : runtimeUsagePercentUsed(window.usedRatio!),
+      usedUp,
+      resetsAt: window.resetsAt ?? null,
+    };
+    if (tightest === null || line.used > tightest.used || (line.used === tightest.used && usedUp && !tightest.usedUp)) tightest = line;
+  }
+  return tightest;
+}
+
+/** The two Gemini windows the Computers page draws, or null when the account reports either alone. */
+export function antigravityQuotaLines(account: RuntimeAccountUsageAccount): [RackQuotaLine, RackQuotaLine] | null {
+  const session = quotaLineOf(account, "session");
+  const week = quotaLineOf(account, "week");
+  return session && week ? [session, week] : null;
+}
+
 /** The tightest account with a share used to read, and the first needing attention. */
 function readAccounts(snapshot: RuntimeAccountUsageSnapshot) {
   let tightest: { used: number; summary: BulkRuntimeUsageSummary; account: RuntimeAccountUsageAccount } | null = null;
@@ -198,17 +260,29 @@ export function rackRuntimeCell(machine: Machine, provider: RuntimeAccountUsageP
   if (!result || result.snapshot === null) return { kind: "unavailable", provider, runtimeId, attention: null };
   const { tightest, attention } = readAccounts(result.snapshot);
   if (!tightest) return { kind: "unavailable", provider, runtimeId, attention };
+  const quotaLines = provider === "antigravity" ? antigravityQuotaLines(tightest.account) : null;
+  const model = quotaLines ? null : modelLineOf(tightest.account, modelGroups);
+  // Antigravity reports Gemini's 5-hour and weekly windows separately: the
+  // Computers page shows those two, each its own line, so the two numbers can
+  // no longer come out equal (#92). Any other account keeps the model line,
+  // following the tighter of the account's and the model's reading.
+  const used = quotaLines ? quotaLines[0].used : model ? Math.max(tightest.used, model.used) : tightest.used;
+  const usedUp = quotaLines
+    ? quotaLines.some((line) => line.usedUp)
+    : tightest.summary.kind === "limit" || model?.usedUp === true;
+  const warn = quotaLines ? quotaLines.some((line) => line.used >= RACK_USAGE_WARN_PERCENT) : used >= RACK_USAGE_WARN_PERCENT;
   return {
     kind: "value",
     provider,
     runtimeId,
-    used: tightest.used,
-    warn: tightest.used >= RACK_USAGE_WARN_PERCENT,
-    usedUp: tightest.summary.kind === "limit",
+    used,
+    warn,
+    usedUp,
     stale: result.state === "stale",
     summary: tightest.summary,
     attention,
-    model: modelLineOf(tightest.account, modelGroups),
+    model,
+    quotaLines,
   };
 }
 

@@ -10,6 +10,7 @@ import { formatRuntimeLabelWithStatus } from "../../utils/runtimeAvailabilityLab
 import { useRuntimeDeprecatedHere } from "../../hooks/useServerRuntimeCatalog";
 import { useCallback } from "react";
 import { useIntl } from "react-intl";
+import { AgentQuotaBars } from "./AgentQuotaBars";
 
 // A row a bulk action just changed is located (states.md#located): the same
 // cyan as any item a jump lands on, not a green "success" (the banner above
@@ -99,6 +100,7 @@ export function MachineAgentRow({
       </span>
     </>
   );
+  const subtitleWithQuota = <>{subtitle}<AgentQuotaBars agent={agent} /></>;
   if (selectionMode) {
     // Selection mode adds a leading checkbox to the same raft-ui ListRow the
     // normal-mode AvatarListRow draws (avatar / name / subtitle / status):
@@ -129,7 +131,7 @@ export function MachineAgentRow({
         {avatar}
         <ListRowBody>
           <ListRowTitle>{agent.displayName || agent.name}</ListRowTitle>
-          <ListRowMeta>{subtitle}</ListRowMeta>
+          <ListRowMeta>{subtitleWithQuota}</ListRowMeta>
         </ListRowBody>
         <span className="flex shrink-0 items-center">{rightStatus}</span>
       </ListRow>
@@ -140,7 +142,7 @@ export function MachineAgentRow({
     <AvatarListRow
       avatar={avatar}
       name={agent.displayName || agent.name}
-      subtitle={subtitle}
+      subtitle={subtitleWithQuota}
       rightContent={rightStatus}
       onClick={handleOpenAgent}
       selected={false}

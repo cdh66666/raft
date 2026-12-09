@@ -457,7 +457,11 @@ export interface MessageState {
     optimisticId?: string,
     randomId?: string,
     mentions?: MessageMention[],
+    /** Two-stage upload (#84): the message goes now and this many attachments bind after they upload. */
+    pendingAttachmentCount?: number,
   ) => Promise<SendMessageResult>;
+  /** Two-stage upload (#84): bind uploaded attachments to the message created with `pendingAttachmentCount`. Idempotent. */
+  bindMessageAttachments: (messageId: string, attachmentIds: string[]) => Promise<{ messageId: string; boundCount: number; remainingPending: number }>;
   loadMessageContext: (channelId: string, messageId: string) => Promise<void>;
   // Silent variant for resuming a remembered scroll position. Loads the same
   // window as `loadMessageContext` but skips the highlight flash + the
@@ -2515,7 +2519,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     return addedCount;
   },
 
-  sendMessage: async (channelId, content, attachmentIds, asTask, optimisticId, randomId, mentions) => {
+  sendMessage: async (channelId, content, attachmentIds, asTask, optimisticId, randomId, mentions, pendingAttachmentCount) => {
     const ingressContext = captureReceiverPrivateIngressContext(get().currentUserId);
     // The reply raises lastSeq to the sent message's seq: a starting sync
     // horizon that arrives after this write is not safe to use either.
@@ -2529,6 +2533,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       mentions: mentions && mentions.length > 0 ? mentions : undefined,
       // The sender's IANA zone, recorded on the message for agents only.
       timezone: detectBrowserTimezone() ?? undefined,
+      ...(pendingAttachmentCount && pendingAttachmentCount > 0 ? { pendingAttachmentCount } : {}),
     });
     const normalizedResponse = normalizeSendMessageResponse(data);
     const message = coerceCurrentReceiverPrivateMessage(
@@ -2602,6 +2607,15 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       };
     });
     return { messageId: message.id, pendingMentionActions, unresolvedMentionHandles, deliveryWarnings };
+  },
+
+  bindMessageAttachments: async (messageId, attachmentIds) => {
+    const { data } = await api.post(`/messages/${messageId}/attachments`, { attachmentIds });
+    return {
+      messageId: typeof data?.messageId === "string" ? data.messageId : messageId,
+      boundCount: typeof data?.boundCount === "number" ? data.boundCount : 0,
+      remainingPending: typeof data?.remainingPending === "number" ? data.remainingPending : 0,
+    };
   },
 
   loadMessageContext: async (channelId, messageId) => {

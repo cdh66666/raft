@@ -47,7 +47,7 @@ import {
 import { MessageIcon } from "@botiverse/ricons";
 import { useTruncated } from "@botiverse/raft-ui/wip";
 import type {
-  ActionCardFormSubmission, ActionCardMetadata, ActionCardRenderedCard, ActionCardSpecIcon, ActionCardSpecIntent, UpgradeGate,
+  ActionCardFormSubmission, ActionCardMetadata, ActionCardQuestionPhotoItem, ActionCardRenderedCard, ActionCardSpecIcon, ActionCardSpecImage, ActionCardSpecIntent, UpgradeGate,
 } from "@botiverse/raft-shared";
 import { buildMessagePermalink } from "../../hooks/useAppNavigate";
 import { useAgentStore } from "../../store/agentStore";
@@ -77,6 +77,8 @@ import { isActionCardShownExpired, useExpiredCardLine } from "./actionCardExpire
 import { isSecondFactorStepUpCancelled } from "../settings/secondFactorStepUp";
 import { useActionCardNavigate } from "./ActionCardEntityRef";
 import { ActionCardServerContext, useIsNavigableTarget } from "./actionCardEntities";
+import { fetchInlineAttachmentUrl } from "../message/inlineAttachmentUrlCache";
+import { useImageLightboxStore } from "../../store/imageLightboxStore";
 import { ActionCardPlainText, ActionCardRichText, ActionCardSpecRenderer, useActionCardMsgText } from "./ActionCardSpecRenderer";
 import { ActionCardSpecConfirmDialog } from "./ActionCardSpecConfirmDialog";
 import { ActionCardContinueSetup } from "./ActionCardContinueSetup";
@@ -150,8 +152,101 @@ interface Props {
   card: ActionCardRenderedCard;
 }
 
+/**
+ * The card's guide image (`spec.image`): the picture the person asked for to
+ * follow the steps. Fetched by attachment id with the inline resolver; a
+ * picture that cannot be read takes no space, as if the card had none. Tapping
+ * it opens the same lightbox a message's picture does.
+ */
+export function ActionCardGuideImage({ image }: { image: ActionCardSpecImage }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const alt = useActionCardMsgText(image.alt ?? "");
+  useEffect(() => {
+    let live = true;
+    void fetchInlineAttachmentUrl(image.attachmentId).then((resolved) => {
+      if (live && resolved) setUrl(resolved);
+    }).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [image.attachmentId]);
+  return (
+    <span data-action-card-image-state={failed ? "failed" : url ? "ready" : "loading"} data-action-card-image-id={image.attachmentId} className="block">
+      {url && !failed ? (
+        <button
+          type="button"
+          className="block w-full overflow-hidden rounded-control border border-line-hairline"
+          data-action-card-image={image.attachmentId}
+          onClick={() => useImageLightboxStore.getState().open([{ id: image.attachmentId, filename: alt || "图片", mimeType: "image/*", sizeBytes: 0 }], 0)}
+        >
+          <img src={url} alt={alt} className="block max-h-64 w-full bg-fill-muted object-contain" onError={() => setFailed(true)} />
+        </button>
+      ) : null}
+      {failed ? <span className="text-footnote text-foreground-muted">指引图加载失败</span> : null}
+    </span>
+  );
+}
+
+/**
+ * A question card's photo answers, as thumbnails under its result rows (the
+ * rows name the files; the pictures are here). Read from the card's own action
+ * and result, which carry the attachment ids; a viewer without the attachment
+ * gets no picture and no broken box.
+ */
+function ActionCardPhotoAnswers({ metadata }: { metadata: ActionCardMetadata }) {
+  const groups = useMemo(() => {
+    const action = metadata.action;
+    const result = metadata.result;
+    if (action.type !== "question:ask" || !result || result.kind !== "question-answers") return [];
+    return action.questions.flatMap((question) => {
+      if (question.kind !== "photo") return [];
+      const answer = result.answers[question.id];
+      if (!answer || answer.kind !== "photo" || answer.photos.length === 0) return [];
+      return [{ id: question.id, question: question.text, photos: answer.photos }];
+    });
+  }, [metadata.action, metadata.result]);
+  if (groups.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-col gap-2" data-action-card-photo-answers="">
+      {groups.map((group) => (
+        <div key={group.id}>
+          <div className="mb-1 text-caption text-foreground-muted"><ActionCardPlainText value={group.question} /></div>
+          <div className="flex flex-wrap gap-2">
+            {group.photos.map((photo, index) => (
+              <AnswerPhotoThumb key={photo.attachmentId} photo={photo} onOpen={() => {
+                const images = group.photos.map((item) => ({ id: item.attachmentId, filename: item.filename, mimeType: item.mimeType, sizeBytes: item.size }));
+                useImageLightboxStore.getState().open(images, index);
+              }} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AnswerPhotoThumb({ photo, onOpen }: { photo: ActionCardQuestionPhotoItem; onOpen: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetchInlineAttachmentUrl(photo.attachmentId).then((resolved) => {
+      if (live && resolved) setUrl(resolved);
+    }).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [photo.attachmentId]);
+  if (!url) return null;
+  return (
+    <button type="button" className="size-16 overflow-hidden rounded-control border border-line-hairline" onClick={onOpen} data-action-card-photo-answer={photo.attachmentId}>
+      <img src={url} alt={photo.filename} className="size-full object-cover" />
+    </button>
+  );
+}
+
 export function ActionCardSpecCard({ messageId, metadata, channelId, parentChannelId, card }: Props) {
-  const { formatMessage } = useIntl();
+  const { formatMessage, locale } = useIntl();
   const {
     carrierChannel, canOperateCard, blockedReasonText, blockedReasonId, runsOnTargetServer, targetServerName, currentServerId, currentServerName, sourceReadOnly,
   } = useActionCardAccess({ messageId, metadata, channelId, parentChannelId });
@@ -209,7 +304,15 @@ export function ActionCardSpecCard({ messageId, metadata, channelId, parentChann
   // doesn't know (view-only).
   const isExpired = isActionCardShownExpired(metadata);
   const expiredLine = useExpiredCardLine(metadata);
-  const isQuestion = metadata.action.type === "question:ask";
+  const questionAction = metadata.action.type === "question:ask" ? metadata.action : null;
+  const isQuestion = questionAction !== null;
+  const reviewQuestion = questionAction?.ref?.startsWith("task-review-") && questionAction.questions.length === 1
+    ? questionAction.questions[0]
+    : undefined;
+  const isTaskReview = reviewQuestion?.kind === "single" && reviewQuestion.id === "review"
+    && reviewQuestion.options?.length === 2
+    && reviewQuestion.options.some(({ value }) => value === "pass")
+    && reviewQuestion.options.some(({ value }) => value === "revise");
   const isPreparedRequest = metadata.action.type === "request:prepare";
   // A form draft is the signed-in person's own (store/actionCardFormDrafts.ts).
   const viewerId = useAuthStore((state) => state.user?.id);
@@ -495,6 +598,8 @@ export function ActionCardSpecCard({ messageId, metadata, channelId, parentChann
         onOpenChange={setReaderOpen}
         data-state={metadata.state}
         data-action-card-spec={card.catalog}
+        data-action-card-image-id={card.image?.attachmentId}
+        data-task-review-card={isTaskReview || undefined}
         data-select-screenshot-action-card="true"
       >
         <MessageActionCardHeader>
@@ -502,7 +607,7 @@ export function ActionCardSpecCard({ messageId, metadata, channelId, parentChann
           <MessageActionCardHeaderTitle>
             {/* The title is the server's; two lines at most. */}
             <span className="line-clamp-2 break-words" data-action-card-title="">
-              <ActionCardRichText value={card.title} />
+              {isTaskReview ? (locale.startsWith("zh") ? "任务验收" : "Task review") : <ActionCardRichText value={card.title} />}
             </span>
             {headerLine ? (
               <MessageActionCardHeaderDescription id={blockedReasonText && !done && !ended ? blockedReasonId : undefined} data-action-card-status-line="">
@@ -523,6 +628,8 @@ export function ActionCardSpecCard({ messageId, metadata, channelId, parentChann
             />
           ) : null}
         </MessageActionCardHeader>
+        {/* Above the fold, outside the content: a guide image shows whether or not the body is expanded. */}
+        {card.image ? <div className="px-4 pt-2"><ActionCardGuideImage image={card.image} /></div> : null}
         <MessageActionCardContent data-select-screenshot-action-detail="true">
           {runsOnTargetServer ? (
             <MessageActionCardNotice>
@@ -535,6 +642,7 @@ export function ActionCardSpecCard({ messageId, metadata, channelId, parentChann
             <QuestionInlineForm
               key={inline.formId}
               inline={inline}
+              taskReview={isTaskReview}
               canSubmit={canAnswer}
               showSubmit={canOperateCard}
               submit={submitForm}
@@ -568,6 +676,7 @@ export function ActionCardSpecCard({ messageId, metadata, channelId, parentChann
             </MessageActionCardActions>
           ) : null}
           {executedTrees ? <ActionCardSpecRenderer tree={executedTrees.result} renderButton={renderButton} /> : null}
+          {executedTrees ? <ActionCardPhotoAnswers metadata={metadata} /> : null}
           <ActionCardContinueSetup metadata={metadata} />
           {mcpPickerSlot ? null : errorBanner}
         </MessageActionCardContent>

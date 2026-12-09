@@ -61,4 +61,6 @@ export type AgentTypingEvent = {
   state: "start" | "end";
   /** Epoch ms after which a client drops a `start` it hasn't seen refreshed. */
   expiresAt: number;
+  /** #91: the real step the agent is on, when the server can name one. */
+  statusText?: string;
 };

@@ -41,6 +41,7 @@ import { useUndoableSubmit } from "./questionSubmitUndo";
 
 interface Props {
   inline: InlineQuestionForm;
+  taskReview?: boolean;
   /** Whether this viewer may answer now (the person asked, the card open): else the options are disabled. */
   canSubmit: boolean;
   /** Whether the button is drawn at all: not for someone else than the person asked (spec §3.1). */
@@ -51,8 +52,9 @@ interface Props {
   draftKey: string | null;
 }
 
-export function QuestionInlineForm({ inline, canSubmit, showSubmit, submit, draftKey }: Props) {
+export function QuestionInlineForm({ inline, taskReview = false, canSubmit, showSubmit, submit, draftKey }: Props) {
   const { formId, form, fields } = inline;
+  const reviewField = taskReview && fields.length === 1 ? fields[0] : undefined;
   const baseId = useId();
   // One page whatever the steps say: the card never pages.
   const { values, setValues } = useActionCardFormState({ steps: undefined, fields, draftKey, canSubmit });
@@ -73,7 +75,7 @@ export function QuestionInlineForm({ inline, canSubmit, showSubmit, submit, draf
   });
   const label = useActionCardMsgText(inline.buttonLabel);
   const fieldNames = useMemo(() => fields.map((field) => field.name), [fields]);
-  const formIssues = issues.filter((issue) => issue.field === null || !fieldNames.includes(issue.field));
+  const formIssues = issues.filter((issue) => reviewField || issue.field === null || !fieldNames.includes(issue.field));
 
   // An answer the card changed under while it waited (froze, then thawed): not sent; the banner (a live region) says so.
   const notSentText = useIntl().formatMessage({ id: "actionCard.question.notSent" });
@@ -135,6 +137,23 @@ export function QuestionInlineForm({ inline, canSubmit, showSubmit, submit, draf
   let footer: ReactNode = null;
   if (showSubmit && sendLater.waiting) {
     footer = <QuestionSubmittedUndo onUndo={sendLater.undo} scope={formRef} />;
+  } else if (showSubmit && reviewField) {
+    footer = (
+      <MessageActionCardActions>
+        {reviewField.options.map(({ value, label: choiceLabel }) => (
+          <Button key={value} type="button" variant="outline" size="md" disabled={!canSubmit || busy}
+            onKeyDown={ignoreRepeatedKey}
+            onClick={() => {
+              if (!canSubmit || inFlightRef.current || busy) return;
+              setIssues([]);
+              setNotice(null);
+              sendLater.start({ id: formId, values: { [reviewField.name]: { selected: [value] } } });
+            }}>
+            <ActionCardPlainText value={choiceLabel} />
+          </Button>
+        ))}
+      </MessageActionCardActions>
+    );
   } else if (showSubmit && !loneConfirm && (!tapSubmits || submitting)) {
     // Primary is the ink-edged default style, as the card's other buttons (ActionCardSpecCard).
     footer = (
@@ -156,7 +175,7 @@ export function QuestionInlineForm({ inline, canSubmit, showSubmit, submit, draf
         </Banner>
       ) : null}
       <QuestionSubmitStatus waiting={sendLater.waiting} />
-      {fields.map((field, index) => {
+      {reviewField ? <p><ActionCardPlainText value={reviewField.label} /></p> : fields.map((field, index) => {
         const value = values[field.name];
         return (
           <ChoiceFieldControl

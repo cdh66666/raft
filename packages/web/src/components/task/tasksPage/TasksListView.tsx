@@ -1,8 +1,9 @@
-import { useCallback, useId, useMemo } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { useIntl } from "react-intl";
 import { Skeleton, TaskBoardColumnEmpty } from "@botiverse/raft-ui";
 
 import type { MessageId } from "../../../i18n/messages";
+import { useServerStore } from "../../../store/serverStore";
 import type { Task } from "../../../store/taskStore";
 import { SkeletonTextBar } from "../../ui/Skeleton";
 import { COMPACT_LIST_PAGE, COMPACT_ROW_BODY, COMPACT_ROW_DIVIDER, COMPACT_ROW_SELECT_GUTTER, COMPACT_ROW_TRAILING } from "../compactRow";
@@ -14,6 +15,8 @@ import type { ServerTaskSort } from "./tasksPageApi";
 import { allListLane, mineSectionLanes } from "./tasksPageModel";
 import type { LaneSpec, MineSection, PageFilters, TasksPageTab } from "./tasksPageModel";
 import { TaskActivityTime } from "./TasksPageRowParts";
+import { groupTasksByHuman } from "./taskHumanGroups";
+import type { HumanGroup } from "./taskHumanGroups";
 import { useMergedTasksLanes } from "./useTasksPageData";
 
 const SECTION_TITLE_IDS: Record<MineSection, MessageId> = {
@@ -157,7 +160,106 @@ export function TasksListView({ tab, sections, doneSince, total, headingLevel, .
 
 function AllList({ filters, sort, total, ...props }: ListProps & { total: number | null }) {
   const lanes = useMemo(() => [allListLane(filters, sort)], [filters, sort]);
-  return <LaneRows {...props} lanes={lanes} total={total} showAssignee testId="tasks-page-list-all" />;
+  return <HumanGroupedRows {...props} lanes={lanes} total={total} />;
+}
+
+/**
+ * 全部, one block per person (taskHumanGroups): the person holding the task,
+ * else the person whose message it came from, else the person who created it;
+ * what no person can be named for sits under 未归属. Blocks are ordered by
+ * their newest activity. The list reads every page by itself — a person's
+ * block is only whole once the pages after the first are in — up to a cap,
+ * and keeps the sentinel for anything beyond it.
+ */
+function HumanGroupedRows({ lanes, total, openTask, currentTaskId, selection, countCurrent }: Omit<ListProps, "filters" | "sort"> & {
+  /** Memoized. */
+  lanes: readonly LaneSpec[];
+  total: number | null;
+}) {
+  const { formatMessage } = useIntl();
+  const view = useMergedTasksLanes(lanes, countCurrent ? total : null, false);
+  const members = useServerStore((s) => s.members);
+  const { groups, unassigned } = useMemo(() => groupTasksByHuman(view.tasks, members), [view.tasks, members]);
+  const laneKey = lanes.map((lane) => lane.key).join("|");
+  const autoPages = useRef({ key: laneKey, count: 0 });
+  useEffect(() => {
+    if (autoPages.current.key !== laneKey) autoPages.current = { key: laneKey, count: 0 };
+    if (!view.hasMore || view.loading || view.failed || autoPages.current.count >= 30) return;
+    autoPages.current.count += 1;
+    view.loadMore();
+  }, [laneKey, view]);
+  const open = useCallback((task: Task) => openTask(task), [openTask]);
+  if (view.tasks.length === 0) {
+    if ((total === null || total > 0) && !view.loaded) {
+      return (
+        <>
+          {view.failed ? null : <RowsSkeleton rows={Math.min(total ?? 3, 3)} />}
+          <LoadMoreSentinel onLoadMore={view.loadMore} loading={view.loading} failed={view.failed} testId="tasks-page-list-all-more" />
+        </>
+      );
+    }
+    return (
+      <TaskBoardColumnEmpty data-testid="tasks-page-list-all-empty">
+        {formatMessage({ id: "task.page.sectionEmpty" })}
+      </TaskBoardColumnEmpty>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-7" data-testid="tasks-page-list-all">
+      {groups.map((group) => (
+        <HumanSection key={group.key} group={group} open={open} currentTaskId={currentTaskId} selection={selection} />
+      ))}
+      {unassigned.length > 0 ? (
+        <HumanSection
+          group={{ key: "unassigned", name: "未归属", avatarUrl: null, tasks: unassigned, lastActivity: 0 }}
+          open={open}
+          currentTaskId={currentTaskId}
+          selection={selection}
+        />
+      ) : null}
+      {view.hasMore ? (
+        <LoadMoreSentinel onLoadMore={view.loadMore} loading={view.loading} failed={view.failed} testId="tasks-page-list-all-more" />
+      ) : null}
+      {view.loading ? <RowsSkeleton rows={2} /> : null}
+    </div>
+  );
+}
+
+/** One person's block: who, how many, then their tasks as the page's rows. */
+function HumanSection({ group, open, currentTaskId, selection }: {
+  group: HumanGroup;
+  open: (task: Task) => void;
+  currentTaskId: string | null;
+  selection: TaskRowSelection;
+}) {
+  return (
+    <section aria-label={group.name} data-testid={`tasks-page-human-${group.key}`}>
+      <div className="m-0 mb-3 flex items-center gap-2">
+        {group.avatarUrl ? (
+          <img src={group.avatarUrl} alt="" className="size-5 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-fill-muted text-caption font-bold text-foreground-muted">
+            {group.name.slice(0, 1)}
+          </span>
+        )}
+        <h3 className="truncate text-subhead font-bold text-foreground">{group.name}</h3>
+        <span className="font-mono text-mono-meta font-normal text-foreground-hint" data-testid={`tasks-page-human-count-${group.key}`}>{group.tasks.length}</span>
+      </div>
+      <TaskChipList
+        tasks={group.tasks}
+        onOpenTask={open}
+        variant="page"
+        wrapTitle
+        showChannel
+        showAssignee={false}
+        showUnassigned
+        renderTime={renderTime}
+        currentTaskId={currentTaskId}
+        selection={selection}
+        testId={`tasks-page-list-human-${group.key}`}
+      />
+    </section>
+  );
 }
 
 function MineSectionBlock({ section, filters, sort, total, doneSince, headingLevel, ...props }: ListProps & {

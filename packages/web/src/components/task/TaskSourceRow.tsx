@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useIntl } from "react-intl";
 import { ArrowRight } from "lucide-react";
 
@@ -19,6 +19,13 @@ export default function TaskSourceRow({ task, onNavigate }: { task: Task; onNavi
   const nav = useAppNavigate();
   const display = taskSourceDisplay(task);
   const sourceId = display?.kind === "message" ? display.id : null;
+  const loadThreadSummaries = useThreadStore((s) => s.loadSummaries);
+  // A task opened from the Tasks page has not loaded the channel, so the
+  // source may have replies this tab has never heard of: ask for them.
+  useEffect(() => {
+    if (!sourceId) return;
+    void loadThreadSummaries(task.channelId, [sourceId]);
+  }, [loadThreadSummaries, sourceId, task.channelId]);
   const source = useMessageStore((s) => (sourceId ? selectChannelMessageBucket(s, task.channelId).find((m) => m.id === sourceId) ?? null : null));
   const replyCount = useThreadStore((s) => (sourceId ? s.summaries[sourceId]?.replyCount ?? 0 : 0));
   const closeTaskModal = useThreadStore((s) => s.closeTaskModal);
@@ -26,7 +33,8 @@ export default function TaskSourceRow({ task, onNavigate }: { task: Task; onNavi
     if (!sourceId) return;
     // Leave the task dialog: the source lives in the channel behind it.
     (onNavigate ?? closeTaskModal)();
-    nav.toMessage(task.channelId, sourceId);
+    if ((useThreadStore.getState().summaries[sourceId]?.replyCount ?? 0) > 0) nav.toThreadMessage(task.channelId, sourceId, sourceId);
+    else nav.toMessage(task.channelId, sourceId);
   }, [closeTaskModal, nav, onNavigate, sourceId, task.channelId]);
 
   if (!display) return null;

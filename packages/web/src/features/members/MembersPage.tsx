@@ -135,6 +135,13 @@ export function MembersPage() {
   const { role, capabilities } = useServerPermissions();
   // The tab and the Agents grouping are remembered per server on this device (membersViewPreference).
   const serverId = useServerStore((s) => s.current?.id);
+  const ownerId = useServerStore((s) => s.current?.ownerId);
+  const loadMachines = useMachineStore((s) => s.loadMachines);
+  useEffect(() => {
+    if (serverId && capabilities.viewMachines && useMachineStore.getState().loadStatus !== "loaded") {
+      void loadMachines();
+    }
+  }, [capabilities.viewMachines, loadMachines, serverId]);
   const storedGrouping = useAgentsGrouping(serverId);
   const chooseGrouping = useCallback((next: AgentsGrouping) => writeAgentsGrouping(serverId, next), [serverId]);
 
@@ -179,8 +186,8 @@ export function MembersPage() {
   const showViewSwitch = usageOffered && !usage.none;
   const showUsage = showViewSwitch && agentsView === "usage";
   const groups = useMemo(
-    () => groupsForTab({ tab, population, query, agentsGrouping, machines: machinesById, selfId: userId, creatorName, locale }),
-    [agentsGrouping, creatorName, locale, machinesById, population, query, tab, userId],
+    () => groupsForTab({ tab, population, query, agentsGrouping, machines: machinesById, selfId: userId, ownerId, creatorName, locale }),
+    [agentsGrouping, creatorName, locale, machinesById, ownerId, population, query, tab, userId],
   );
   // Arriving from /agent/<id> or /human/<id> (useMembersProfileRedirect): the
   // member is scrolled into view once its tile or row renders (artin, #702),
@@ -297,7 +304,7 @@ export function MembersPage() {
       <span className="truncate">{"id" in group.label ? formatMessage({ id: group.label.id }) : group.label.text}</span>
       {group.self ? <span className="shrink-0 font-normal [text-spacing-trim:trim-start]">{formatMessage({ id: "layout.sidebar.youSuffix" })}</span> : null}
       {group.agentCreator ? <span className="shrink-0 font-normal">{formatMessage({ id: "members.page.group.agentCreator" })}</span> : null}
-      <span className="font-mono font-normal">{group.entries.length}</span>
+      <span className="font-mono font-normal">{group.entries.length + (group.computers?.reduce((count, computer) => count + computer.entries.length, 0) ?? 0)}</span>
     </h3>
   ) : null, [formatMessage]);
 
@@ -381,24 +388,38 @@ export function MembersPage() {
         </p>
       );
     }
+    const phoneRows = (entries: MemberEntry[]) => entries.length > 0 ? (
+      <SidebarCellList data-testid="members-phone-list">
+        {entries.map((entry) => (
+          <MemberPhoneRow
+            key={entry.id}
+            entry={entry}
+            isSelf={entry.id === userId}
+            runtimeLine={tab === "agents"}
+            machineName={tab !== "all" && entry.kind === "agent" && entry.agent.machineId && agentsGrouping !== "computer"
+              ? machinesById.get(entry.agent.machineId)?.name ?? null
+              : null}
+            onOpen={onOpen}
+          />
+        ))}
+      </SidebarCellList>
+    ) : null;
     if (!isDesktop) {
-      return groups.map((group) => (
-        <section key={group.key} data-testid={`members-group-${group.key}`}>
+      return groups.map((group, index) => (
+        <section
+          key={group.key}
+          className={tab === "all" && index > 0 ? "mt-2 border-t border-line-hairline pt-1" : undefined}
+          data-testid={`members-group-${group.key}`}
+        >
           {group.label ? <div className="px-5 pt-3">{heading(group)}</div> : null}
-          <SidebarCellList data-testid="members-phone-list">
-            {group.entries.map((entry) => (
-              <MemberPhoneRow
-                key={entry.id}
-                entry={entry}
-                isSelf={entry.id === userId}
-                runtimeLine={tab === "agents"}
-                machineName={entry.kind === "agent" && entry.agent.machineId && agentsGrouping !== "computer"
-                  ? machinesById.get(entry.agent.machineId)?.name ?? null
-                  : null}
-                onOpen={onOpen}
-              />
-            ))}
-          </SidebarCellList>
+          {group.entries[0]?.kind === "human" ? phoneRows(group.entries) : null}
+          {group.computers?.map((computer) => (
+            <section key={computer.key} className="ms-4" data-testid={`members-group-${computer.key}`}>
+              <div className="px-5 pt-1">{heading(computer)}</div>
+              {phoneRows(computer.entries)}
+            </section>
+          ))}
+          {group.entries[0]?.kind !== "human" ? phoneRows(group.entries) : null}
         </section>
       ));
     }
@@ -419,17 +440,42 @@ export function MembersPage() {
         />
       ));
     }
+    const tile = (entry: MemberEntry) => (
+      <MemberTile key={entry.id} entry={entry} isSelf={entry.id === userId} selected={isOpen(entry)} onOpen={onOpen} />
+    );
+    if (tab === "all") {
+      const agentGrid = (entries: MemberEntry[]) => entries.length > 0 ? (
+        <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))]" data-testid="members-tile-grid">
+          {entries.map(tile)}
+        </div>
+      ) : null;
+      return (
+        <div className="grid items-start gap-3 px-5 pt-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
+          {groups.map((group) => {
+            const person = group.entries[0]?.kind === "human" ? group.entries[0] : null;
+            return (
+              <section
+                key={group.key}
+                className={person ? "min-w-0 rounded-container border border-line-hairline p-3" : "col-span-full min-w-0"}
+                data-testid={`members-group-${group.key}`}
+              >
+                {person ? <header>{tile(person)}</header> : heading(group)}
+                {group.computers?.map((computer) => (
+                  <section key={computer.key} className="mt-2 space-y-1" data-testid={`members-group-${computer.key}`}>
+                    {heading(computer)}
+                    {agentGrid(computer.entries)}
+                  </section>
+                ))}
+                {person ? null : <div className="mt-2">{agentGrid(group.entries)}</div>}
+              </section>
+            );
+          })}
+        </div>
+      );
+    }
     return groups.map((group) => (
       <section key={group.key} className="flex flex-col" data-testid={`members-group-${group.key}`}>
-        {group.label ? <div className="px-5 pt-4">{heading(group)}</div> : null}
-        <div
-          className={MEMBERS_TILE_GRID_CLASS}
-          data-testid="members-tile-grid"
-        >
-          {group.entries.map((entry) => (
-            <MemberTile key={entry.id} entry={entry} isSelf={entry.id === userId} selected={isOpen(entry)} onOpen={onOpen} />
-          ))}
-        </div>
+        <div className={MEMBERS_TILE_GRID_CLASS} data-testid="members-tile-grid">{group.entries.map(tile)}</div>
       </section>
     ));
   };

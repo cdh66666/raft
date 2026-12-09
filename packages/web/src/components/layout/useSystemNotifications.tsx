@@ -59,6 +59,7 @@ import { useAppPermissionUpdates } from "./useAppPermissionUpdates";
 import { useSecondFactorRecoveryNotification } from "../auth/useSecondFactorRecoveryNotification";
 import api from "../../api/client";
 import { showToast } from "../toastBridge";
+import { markWebReleaseNoticeSeen, useWebReleaseNotice } from "../../utils/webVersionCheck";
 
 /** A usage-limit notice's provider, as its title names it ("Claude used up"). */
 const USAGE_LIMIT_PROVIDER_NAMES: Record<RuntimeAccountUsageProvider, string> = {
@@ -121,6 +122,7 @@ export type SystemNotificationSurface = "desktop" | "mobile";
 
 export function useSystemNotifications(surface: SystemNotificationSurface = "desktop"): NotificationEntry[] {
   const { formatMessage, formatDate, locale } = useIntl();
+  const releaseNotice = useWebReleaseNotice((state) => state.notice);
   const server = useServerStore((s) => s.current);
   const machines = useMachineStore((s) => s.machines);
   const machineLoading = useMachineStore((s) => s.loading);
@@ -303,6 +305,22 @@ export function useSystemNotifications(surface: SystemNotificationSurface = "des
 
   return useMemo<NotificationEntry[]>(() => {
     const out: NotificationEntry[] = [];
+    if (releaseNotice) {
+      out.push({
+        id: `web-release:${releaseNotice.release}`,
+        kind: "info",
+        title: formatMessage({ id: "app.update.releaseNotes" }),
+        body: releaseNotice.notes.length ? (
+          <span role="list" className="block space-y-1 pl-4" data-testid="web-release-notes">
+            {releaseNotice.notes.map((note, index) => (
+              <span key={`${index}:${note}`} role="listitem" className="list-item list-disc break-words">{note}</span>
+            ))}
+          </span>
+        ) : releaseNotice.release,
+        unread: releaseNotice.unread,
+        onSeen: () => markWebReleaseNoticeSeen(releaseNotice.release),
+      });
+    }
 
     // ── Account security first: a two-step verification reset on this account.
     if (secondFactorRecovery) out.push(secondFactorRecovery);
@@ -687,6 +705,7 @@ export function useSystemNotifications(surface: SystemNotificationSurface = "des
 
     return out;
   }, [
+    releaseNotice,
     secondFactorRecovery,
     appPermissionUpdates,
     feedbackUnread,

@@ -9,11 +9,11 @@ import {
   resumeKeptInlineAudio,
 } from "../../utils/inlineAudioKeepAlive";
 import Tooltip from "../ui/Tooltip";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode, TouchEvent } from "react";
 import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
-import { Copy, Download, Play, Pause, Volume2, SquareCheckBig, Link, Bookmark, BookmarkMinus, Languages, AlertTriangle, Plus, Eye, Music, Paperclip, ListChecks, SquareDashedText, RefreshCw, MessageSquareDot, TextQuote } from "lucide-react";
+import { Copy, Download, Play, Pause, Volume2, SquareCheckBig, Link, Link2, Bookmark, BookmarkMinus, Languages, AlertTriangle, Plus, Eye, Music, Paperclip, ListChecks, SquareDashedText, RefreshCw, MessageSquareDot, TextQuote } from "lucide-react";
 import {
   Badge,
   Button,
@@ -125,7 +125,8 @@ import type { Message, MessageAttachment, MessageMention } from "../../store/mes
 import { readHistoryLimitedError } from "../../store/hiddenHistoryStore";
 import type { ContextCanonicalTarget } from "../../store/hiddenHistoryStore";
 import { loadThreadRefContext } from "../../utils/threadRefContext";
-import { ActionCard } from "../actions/ActionCard";
+import { lazyPanel } from "../../boot/deferredUi";
+const ActionCard = lazyPanel(() => import("../actions/ActionCard").then((mod) => ({ default: mod.ActionCard })));
 import { offersMessageTaskActions } from "../task/taskChannelWrite";
 import { toRuiTaskStatus } from "../task/taskStatusUi";
 import { useAuthStore } from "../../store/authStore";
@@ -200,6 +201,7 @@ import { formatAgentDisplayStateText } from "../../utils/activity";
 import AvatarSlot from "../ui/AvatarSlot";
 import ContextMenuDivider from "../ui/ContextMenuDivider";
 import MenuItem from "../ui/MenuItem";
+import { LinkToTaskDialog } from "./LinkToTaskDialog";
 import { ViewContextMenuGroup } from "../agentContextView/ViewContextMenuGroup";
 import { openAgentContextViewFor } from "../agentContextView/agentContextViewState";
 import DismissBackdrop from "../ui/DismissBackdrop";
@@ -1698,6 +1700,7 @@ function MessageSenderAvatar({
               <AvatarSlot
                 context="message-row"
                 type="agent"
+                agentId={senderId}
                 agentAvatarUrl={agentAvatarUrl}
                 badge={!isDeactivatedAgent ? (
                   <AgentStatusDot agentId={senderId} fallbackAgent={hoverAgent} />
@@ -2762,6 +2765,7 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
   } | null>(null);
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
   const [ctxMenuNode, setCtxMenuNode] = useState<HTMLDivElement | null>(null);
+  const [linkTaskOpen, setLinkTaskOpen] = useState(false);
   const setCtxMenuElement = useCallback((node: HTMLDivElement | null) => {
     ctxMenuRef.current = node;
     setCtxMenuNode(node);
@@ -4061,6 +4065,7 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
       data-selected={isSelectedAsThreadParent || isSelected ? "true" : undefined}
       data-selection-active={selectionScopedHere ? "true" : undefined}
       data-highlighted={isHighlighted ? "true" : undefined}
+      data-vip-owner={senderDisplayName === "星猫" ? "true" : undefined}
       data-followed-by={followedBy}
       // raft-ui paints and fades the located highlight. The current thread
       // search match is painted through the row's own fill variable, the one
@@ -4328,12 +4333,14 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
             // `actionMetadata`.
             if (isActionCardMessage) {
               return (
-                <ActionCard
-                  messageId={message.id}
-                  metadata={message.actionMetadata as ActionCardMetadata}
-                  channelId={message.channelId}
-                  parentChannelId={parentChannelId || undefined}
-                />
+                <Suspense fallback={<Skeleton variant="line" className="h-24 w-80 max-w-full rounded-xl" />}>
+                  <ActionCard
+                    messageId={message.id}
+                    metadata={message.actionMetadata as ActionCardMetadata}
+                    channelId={message.channelId}
+                    parentChannelId={parentChannelId || undefined}
+                  />
+                </Suspense>
               );
             }
             if (messageCard) return <MessageCardBody read={messageCard} actions={linkCards.messageCard} />;
@@ -4766,6 +4773,14 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
         </PopoverContent>
       </Popover>
     )}
+    {linkTaskOpen ? (
+      <LinkToTaskDialog
+        message={message}
+        channelId={message.channelId}
+        channelName={channels.find((channel) => channel.id === message.channelId)?.name ?? ""}
+        onClose={() => setLinkTaskOpen(false)}
+      />
+    ) : null}
     {ctxMenu && !selectionScopedHere && (
       <>
         <DismissBackdrop onDismiss={handleCloseCtx} trapContextMenu />
@@ -4895,6 +4910,15 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
                     {formatMessage({ id: "message.messageItem.convertToTask" })}
                   </MenuItem>
                 )) : null
+              )}
+              {!parentMessageId && supportsMessageTasks && !isExternal && channels.some((channel) => channel.id === message.channelId) && (
+                <MenuItem
+                  icon={<Link2 size={14} />}
+                  onClick={() => { setCtxMenu(null); setLinkTaskOpen(true); }}
+                  data-testid="message-link-to-task"
+                >
+                  链接到任务
+                </MenuItem>
               )}
               <ContextMenuDivider />
             </>

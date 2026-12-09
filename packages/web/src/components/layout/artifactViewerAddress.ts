@@ -173,9 +173,9 @@ export function useArtifactViewerAddress(): void {
     if (open?.cover && !places.dialog && asked?.id === open.id) return;
     const here = placeOf(open, places);
     if (!asked) {
-      if (here) store.close();
       return;
     }
+    if (open && open.conversationId !== null && open.conversationId === places.conversationId && open.id === asked.id) return;
     const place = addressPlaceOf(entry, places);
     if (open && here === place && open.id === asked.id && shownVersion(store) === asked.version) return;
     const target = { id: asked.id, version: asked.version, source: artifactAddressSource(entry, "link") };

@@ -1,0 +1,10 @@
+{
+  "raft": {
+    "image": "raft-selfhost-server:da842d09",
+    "overlay": "srv-91-84-83-rules-typing-preview.cjs",
+    "overlaySha": "ee5dc5656a73654313939a1031dc4ea94997e466d62e89230839610bdf64bc4d",
+    "overlayHost": "https://raft-objects-89-106-64-116.sslip.io",
+    "expectHealth": 200,
+    "expectAuth": [401, 403]
+  }
+}

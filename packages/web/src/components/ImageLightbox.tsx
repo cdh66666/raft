@@ -1,11 +1,10 @@
 import { Spinner, Button } from "@botiverse/raft-ui";
-import { useEffect, useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import type { MouseEvent } from "react";
 import { useIntl } from "react-intl";
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import { useImageLightboxStore } from "../store/imageLightboxStore";
 import { transparentImageBackgroundClass } from "../utils/imagePreviewStyles";
-import { isHeicImageMimeType, normalizeImageMimeType } from "../utils/imageMimeTypes";
 import api from "../api/client";
 import { FileViewerHeader, FileViewerShell } from "./FileViewerShell";
 import Tooltip from "./ui/Tooltip";
@@ -13,12 +12,11 @@ import { AttachmentCommentsPanel } from "./message/AttachmentCommentsPanel";
 import { PROGRAMMATIC_ZOOM_ANIMATION_MS, useImageZoom } from "./ImageZoom";
 import { useShortcutLayer } from "../features/shortcuts/useShortcutLayer";
 
-const URL_CACHE_SAFETY_WINDOW_MS = 60_000;
 const EMPTY_FAILED_SRCS: ReadonlySet<string> = new Set();
 
-interface AttachmentUrlResponse {
-  url: string;
-  expiresAt: string | null;
+export interface ImageLightboxProps {
+  /** Undefined while the viewer host resolves the URL, null if it could not. */
+  fullUrl: string | null | undefined;
 }
 
 function triggerDownload(href: string, filename: string) {
@@ -32,13 +30,10 @@ function triggerDownload(href: string, filename: string) {
   a.remove();
 }
 
-export default function ImageLightbox() {
+export default function ImageLightbox({ fullUrl }: ImageLightboxProps) {
   const { formatMessage } = useIntl();
-  const { isOpen, images, currentIndex, close, next, prev, goTo, imageUrlCache, cacheImageUrl, commentContexts } =
-    useImageLightboxStore();
-  const [fullUrl, setFullUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  const { isOpen, images, currentIndex, close, next, prev, goTo, commentContexts } = useImageLightboxStore();
+  const [loadedOriginal, setLoadedOriginal] = useState<string | null>(null);
   // Sources an <img> here failed to load (undecodable format, dead URL). They
   // are skipped for the next candidate, and finally the error tile, instead of
   // leaving a broken-image glyph on the stage or in the thumbnail strip.
@@ -71,65 +66,6 @@ export default function ImageLightbox() {
   const hasMultiple = images.length > 1;
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === images.length - 1;
-  const currentMimeType = normalizeImageMimeType(current?.mimeType);
-  const isRasterOnlyPreview = currentMimeType === "image/svg+xml" || isHeicImageMimeType(currentMimeType);
-
-  // Fetch full-resolution URL when current image changes. Async-loader +
-  // reset-on-current-change. Same FP family as Cluster 2/3 async-loaders.
-  // oxlint-disable-next-line react-doctor/no-cascading-set-state
-  useEffect(() => {
-    if (!current) return;
-    let cancelled = false;
-
-    // Images carrying a ready-to-use URL (e.g. avatars) skip the attachment fetch.
-    if (current.directUrl) {
-      setLoading(false);
-      setError(false);
-      setFullUrl(current.directUrl);
-      return;
-    }
-
-    if (isRasterOnlyPreview) {
-      const safeRasterUrl = current.rasterPreviewUrl || current.thumbnailUrl || current.localPreviewUrl;
-      setLoading(false);
-      setError(!safeRasterUrl);
-      setFullUrl(safeRasterUrl ?? null);
-      return;
-    }
-
-    const cached = imageUrlCache[current.id];
-    const cachedExpiresAt = cached?.expiresAt ? Date.parse(cached.expiresAt) : null;
-    const cacheStillValid =
-      !!cached &&
-      (cachedExpiresAt == null || Number.isFinite(cachedExpiresAt) && Date.now() < cachedExpiresAt - URL_CACHE_SAFETY_WINDOW_MS);
-
-    if (cacheStillValid) {
-      setLoading(false);
-      setError(false);
-      setFullUrl(cached.url);
-      return;
-    }
-
-    setLoading(true);
-    setFullUrl(null);
-    setError(false);
-    api
-      .get<AttachmentUrlResponse>(`/attachments/${current.id}/url`)
-      .then(({ data }) => {
-        if (cancelled) return;
-        cacheImageUrl(current.id, { url: data.url, expiresAt: data.expiresAt ?? null });
-        setFullUrl(data.url);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [cacheImageUrl, current, imageUrlCache, isRasterOnlyPreview]);
 
   // Keyboard navigation (the raft-ui Lightbox handles Esc; we add ArrowLeft/Right
   // + zoom shortcuts). When the user is zoomed, ArrowLeft/Right pan instead of
@@ -173,7 +109,7 @@ export default function ImageLightbox() {
       triggerDownload(current.directDownloadUrl ?? current.directUrl, current.filename);
       return;
     }
-    api.get<AttachmentUrlResponse>(`/attachments/${current.id}/url?disposition=attachment`).then(({ data }) => {
+    api.get<{ url: string }>(`/attachments/${current.id}/url?disposition=attachment`).then(({ data }) => {
       triggerDownload(data.url, current.filename);
     }).catch(() => {});
   }, [current]);
@@ -190,22 +126,37 @@ export default function ImageLightbox() {
     if (!isOpen) {
       setCommentsOpen(false);
       setPanelMounted(false);
+      setLoadedOriginal(null);
       setFailedSrcs(EMPTY_FAILED_SRCS);
     }
   }
 
   if (!isOpen || !current) return null;
 
-  const fallbackSrc = current.thumbnailUrl || current.localPreviewUrl;
-  const displaySrc = [fullUrl, fallbackSrc].find((src): src is string => !!src && !failedSrcs.has(src)) ?? null;
-
-  const allSourcesFailed = !displaySrc && [fullUrl, fallbackSrc].some((src) => !!src && failedSrcs.has(src));
-
-  const handleImageError = () => {
-    if (!displaySrc) return;
-    markSrcFailed(displaySrc);
-    const nextSrc = [fullUrl, fallbackSrc].find((src) => !!src && src !== displaySrc && !failedSrcs.has(src));
-    setError(!nextSrc);
+  const originalSrc = fullUrl && !failedSrcs.has(fullUrl) ? fullUrl : null;
+  const fallbackSrc = [current.thumbnailUrl, current.localPreviewUrl]
+    .find((src): src is string => !!src && src !== originalSrc && !failedSrcs.has(src));
+  const originalKey = originalSrc ? JSON.stringify([current.id, originalSrc]) : null;
+  const showOriginal = originalKey !== null && loadedOriginal === originalKey;
+  const showThumbnail = !!fallbackSrc && !showOriginal;
+  const waitingForOriginal = fullUrl === undefined || (originalKey !== null && !showOriginal);
+  const imageClassName = `max-h-full max-w-full object-contain ${transparentImageBackgroundClass} ${
+    zoom.isZoomed ? "select-none" : ""
+  }`;
+  const imageStyle = {
+    transform: zoom.style.transform,
+    cursor: zoom.style.cursor,
+    transformOrigin: "center",
+    willChange: zoom.isZoomed ? "transform" : "auto",
+  };
+  const imageProps = {
+    ref: zoom.imageRef,
+    "data-testid": "image-lightbox-image",
+    alt: current.filename,
+    className: imageClassName,
+    style: imageStyle,
+    onTransitionEnd: zoom.onTransitionEnd,
+    draggable: false,
   };
 
   return (
@@ -294,40 +245,29 @@ export default function ImageLightbox() {
           </Tooltip>
         )}
 
-        {loading && !displaySrc ? (
+        {!showThumbnail && !showOriginal && (waitingForOriginal ? (
           <div className="flex size-64 items-center justify-center">
-            <Spinner size="lg" variant="inverse"  aria-label={formatMessage({ id: "common.loadingLabel" })} />
+            <Spinner size="lg" variant="inverse" aria-label={formatMessage({ id: "common.loadingLabel" })} />
           </div>
-        ) : (error || allSourcesFailed) && !displaySrc ? (
+        ) : (
           <div className="flex size-64 flex-col items-center justify-center gap-3 text-foreground-on-hud/70">
             <ImageOff size={36} />
-            {/* break-all so unbreakable long filenames wrap inside the 256px
-                error stage instead of overflowing into the modal body.
-                #proj-uiux task #133. */}
             <span className="px-4 text-center text-callout break-all">{current.filename}</span>
             <span className="text-caption">{formatMessage({ id: "common.lightbox.failedToLoad" })}</span>
           </div>
-        ) : (
-          displaySrc && (
-            <img
-              ref={zoom.imageRef}
-              data-testid="image-lightbox-image"
-              src={displaySrc}
-              alt={current.filename}
-              className={`max-h-full max-w-full object-contain ${transparentImageBackgroundClass} ${
-                zoom.isZoomed ? "select-none" : ""
-              }`}
-              style={{
-                transform: zoom.style.transform,
-                cursor: zoom.style.cursor,
-                transformOrigin: "center",
-                willChange: zoom.isZoomed ? "transform" : "auto",
-              }}
-              onError={handleImageError}
-              onTransitionEnd={zoom.onTransitionEnd}
-              draggable={false}
-            />
-          )
+        ))}
+        {showThumbnail && fallbackSrc && (
+          <img key={JSON.stringify([current.id, fallbackSrc])} {...imageProps} src={fallbackSrc} onError={() => markSrcFailed(fallbackSrc)} />
+        )}
+        {originalSrc && (
+          <img
+            key={originalKey}
+            {...(showOriginal ? imageProps : { alt: "", "aria-hidden": true, className: "pointer-events-none absolute size-px opacity-0" })}
+            src={originalSrc}
+            fetchPriority="high"
+            onLoad={() => setLoadedOriginal(originalKey)}
+            onError={() => markSrcFailed(originalSrc)}
+          />
         )}
       </div>
 

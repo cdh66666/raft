@@ -1,4 +1,37 @@
-import { composerGeneratedPinyin } from "../generated/composerPinyinData";
+type ComposerPinyinLookup = (char: string) => string | null | undefined;
+
+let pinyinLookup: ComposerPinyinLookup | null = null;
+let pinyinLoadPromise: Promise<boolean> | null = null;
+const pinyinReadyListeners = new Set<() => void>();
+
+export function isComposerPinyinLoaded(): boolean {
+  return pinyinLookup !== null;
+}
+
+export function subscribeComposerPinyinLoaded(listener: () => void): () => void {
+  pinyinReadyListeners.add(listener);
+  return () => {
+    pinyinReadyListeners.delete(listener);
+  };
+}
+
+export function ensureComposerPinyinLoaded(): Promise<boolean> {
+  if (pinyinLookup !== null) return Promise.resolve(true);
+  if (!pinyinLoadPromise) {
+    pinyinLoadPromise = import("../generated/composerPinyinData")
+      .then((mod) => {
+        pinyinLookup = mod.composerGeneratedPinyin;
+        preparedFieldCache.clear();
+        for (const listener of pinyinReadyListeners) listener();
+        return true;
+      })
+      .catch(() => {
+        pinyinLoadPromise = null;
+        return false;
+      });
+  }
+  return pinyinLoadPromise;
+}
 
 export const COMPOSER_SUGGESTION_MAX_RESULTS = 30;
 const MAX_PREPARED_FIELD_CACHE_SIZE = 4096;
@@ -115,7 +148,7 @@ export function normalizeComposerSearchText(raw: string): ComposerNormalizedSear
 export function toComposerPinyinFull(raw: string): string {
   let result = "";
   for (const char of raw) {
-    const pinyin = composerGeneratedPinyin(char);
+    const pinyin = pinyinLookup?.(char);
     if (pinyin) {
       result += pinyin;
       continue;
@@ -130,7 +163,7 @@ export function toComposerPinyinInitials(raw: string): string {
   let result = "";
   let previousWasToken = false;
   for (const char of raw) {
-    const pinyin = composerGeneratedPinyin(char);
+    const pinyin = pinyinLookup?.(char);
     if (pinyin) {
       result += pinyin[0];
       previousWasToken = false;

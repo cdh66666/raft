@@ -268,6 +268,10 @@ export interface StartupChunkOptions {
 export function startupCodeSplittingGroups(entry: string, { appStable = false }: StartupChunkOptions = {}): CodeSplittingGroup[] {
   const inEntryStartupClosure = startupClosureOf(entry);
   return [
+    // Keep Vite's tiny ~0.6 KB dynamic-import preload helper out of app-shell so
+    // the lightweight auth-gated entry (`src/main.tsx`) never statically imports
+    // app-shell just to call `__vitePreload`.
+    { name: "vite-preload", test: /preload-helper/ },
     // react-router-dom only re-exports react-router, so name the package that
     // holds the code.
     { name: "vendor-react", test: vendorPackages(["react", "react-dom", "react-router", "react-router-dom"]) },
@@ -313,6 +317,6 @@ export function startupCodeSplittingGroups(entry: string, { appStable = false }:
           debugName: "app-stable",
         }]
       : []),
-    { name: (moduleId, ctx) => (inEntryStartupClosure(moduleId, ctx) ? "app-shell" : null), debugName: "app-shell" },
+    { name: (moduleId, ctx) => (!moduleId.startsWith("\0") && inEntryStartupClosure(moduleId, ctx) ? "app-shell" : null), debugName: "app-shell" },
   ];
 }

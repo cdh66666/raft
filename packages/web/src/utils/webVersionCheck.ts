@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { resolveWebRelease } from "./webAppVersion";
+import { normalizeWebReleaseNotes } from "./webReleaseNotes";
 import { FRONTEND_RELEASE_IDENTITY } from "../buildIdentity";
 import { canReloadWithoutLosingWork, prepareReload } from "./reloadSafety";
 import { dropKeptShell } from "./serviceWorkerRecovery";
@@ -28,11 +29,11 @@ import { isHostShell } from "../embed";
 export const WEB_VERSION_URL = "/version.json";
 // How long reading it may take before it counts as unreadable.
 export const WEB_VERSION_FETCH_TIMEOUT_MS = 10_000;
-export const VERSION_CHECK_INTERVAL_MS = 30 * 60_000;
-// Spread over every open tab, so a deploy is not answered by all of them at once.
-export const VERSION_CHECK_JITTER_MS = 5 * 60_000;
+export const VERSION_CHECK_INTERVAL_MS = 60_000;
+// Stagger requests from visible tabs after a release.
+export const VERSION_CHECK_JITTER_MS = 15_000;
 // Coming back to the tab checks at once, unless it checked this recently.
-export const VISIBLE_CHECK_THROTTLE_MS = 5 * 60_000;
+export const VISIBLE_CHECK_THROTTLE_MS = 15_000;
 // The safe moment: hidden this long, or no input this long.
 export const AUTO_RELOAD_QUIET_MS = 5 * 60_000;
 // While a newer release waits, how often the moment is looked for again.
@@ -48,6 +49,8 @@ export const RELOADED_FOR_KEY = "raft.webVersion.reloadedFor";
 export const DISMISSED_KEY = "raft.webVersion.dismissed";
 // On the device (localStorage): the release whose 24-hour banner was put away.
 export const OVERDUE_DISMISSED_KEY = "raft.webVersion.overdueDismissed";
+const RELEASE_NOTICE_KEY = "raft.webVersion.releaseNotice";
+const RELEASE_INPUT_GRACE_MS = 5_000;
 
 /** This tab's own release, the one /version.json is compared with. */
 export const WEB_RELEASE = resolveWebRelease(FRONTEND_RELEASE_IDENTITY.releaseId, import.meta.env);
@@ -61,8 +64,9 @@ export const WEB_RELEASE = resolveWebRelease(FRONTEND_RELEASE_IDENTITY.releaseId
  * `overdue`: `release` has waited 24 hours; the banner shows beside the bar's
  * button too, until put away.
  */
-export const useWebVersionPromptStore = create<{ release: string | null; chunkStripShown: boolean; topBarSlots: number; overdue: boolean }>(() => ({
+export const useWebVersionPromptStore = create<{ release: string | null; notes: readonly string[]; chunkStripShown: boolean; topBarSlots: number; overdue: boolean }>(() => ({
   release: null,
+  notes: [],
   chunkStripShown: false,
   topBarSlots: 0,
   overdue: false,
@@ -80,17 +84,26 @@ export function setChunkStripShown(shown: boolean): void {
 }
 
 type SessionStore = Pick<Storage, "getItem" | "setItem">;
+type PublishedWebRelease = { release: string; notes: readonly string[] };
+type WebReleaseNotice = PublishedWebRelease & { unread: boolean };
+
+export const useWebReleaseNotice = create<{ notice: WebReleaseNotice | null }>(() => ({ notice: null }));
 
 export type WebVersionCheckDeps = {
   currentRelease: string;
-  fetchPublishedRelease: () => Promise<string | null>;
+  fetchPublishedRelease: () => Promise<PublishedWebRelease | null>;
+  /** On this deployment an ordinary release waits for the user to click Update. */
+  requireConfirmation?: boolean;
+  /** A released build reloads once work is safe, without the old five-minute idle delay. */
+  reloadWhenSafe?: boolean;
+  publishNotice?: (published: PublishedWebRelease) => void;
   canReloadSilently: () => boolean;
   /** Right before reloading itself: drafts written, spots saved (reloadSafety.prepareReload). */
   prepareReload: () => void;
   reload: () => void;
-  showPrompt: (release: string) => void;
+  showPrompt: (published: PublishedWebRelease) => void;
   /** The release has waited 24 hours: the banner at desktop width too. */
-  showOverdue: (release: string) => void;
+  showOverdue: (published: PublishedWebRelease) => void;
   /** Its banner goes: put away in another tab, or a newer release came. */
   hideOverdue: () => void;
   /** The running release is published again (a rollback): the prompt and its banner go. */
@@ -120,17 +133,45 @@ function record(storage: SessionStore | null, key: string, value: string): boole
   }
 }
 
+function readReleaseNotice(): WebReleaseNotice | null {
+  try {
+    const raw = read(sessionStore(), RELEASE_NOTICE_KEY);
+    const saved = raw ? JSON.parse(raw) as Partial<WebReleaseNotice> | null : null;
+    if (typeof saved?.release !== "string") return null;
+    return { release: saved.release, notes: normalizeWebReleaseNotes(saved.notes), unread: saved.unread !== false };
+  } catch {
+    return null;
+  }
+}
+
+function saveReleaseNotice(notice: WebReleaseNotice | null): void {
+  record(sessionStore(), RELEASE_NOTICE_KEY, JSON.stringify(notice));
+  useWebReleaseNotice.setState({ notice });
+}
+
+function publishReleaseNotice(published: PublishedWebRelease): void {
+  const { notice } = useWebReleaseNotice.getState();
+  if (notice?.release === published.release && notice.notes.length === published.notes.length &&
+      notice.notes.every((note, index) => note === published.notes[index])) return;
+  saveReleaseNotice({ ...published, unread: notice?.release === published.release ? notice.unread : true });
+}
+
+export function markWebReleaseNoticeSeen(release: string): void {
+  const { notice } = useWebReleaseNotice.getState();
+  if (notice?.release === release && notice.unread) saveReleaseNotice({ ...notice, unread: false });
+}
+
 /** The release the server publishes; null when it can't be read (offline, no file, not JSON). */
-export async function fetchPublishedWebRelease(): Promise<string | null> {
+export async function fetchPublishedWebRelease(): Promise<PublishedWebRelease | null> {
   // A request that hangs gives up, so the checks and looks after it go on.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WEB_VERSION_FETCH_TIMEOUT_MS);
   try {
     const response = await fetch(WEB_VERSION_URL, { cache: "no-store", credentials: "same-origin", signal: controller.signal });
     if (!response.ok) return null;
-    const body = (await response.json()) as { release?: unknown } | null;
+    const body = (await response.json()) as { release?: unknown; notes?: unknown } | null;
     const release = typeof body?.release === "string" ? body.release.trim() : "";
-    return release || null;
+    return release ? { release, notes: normalizeWebReleaseNotes(body?.notes) } : null;
   } catch {
     return null;
   } finally {
@@ -150,7 +191,7 @@ export function startWebVersionCheck(deps: WebVersionCheckDeps): () => void {
   // The newer release waiting for its moment, and whether its 24 hours are up.
   // The 24 hours count from the first newer release this tab saw: a newer
   // one again does not start them over.
-  let waiting: { release: string; overdue: boolean } | null = null;
+  let waiting: (PublishedWebRelease & { overdue: boolean }) | null = null;
   let firstSeenAt: number | null = null;
   let recheck: ReturnType<typeof setTimeout> | null = null;
   let reloading = false;
@@ -180,7 +221,10 @@ export function startWebVersionCheck(deps: WebVersionCheckDeps): () => void {
     const hiddenLongEnough = deps.doc.visibilityState === "hidden" && hiddenSince !== null && now - hiddenSince >= AUTO_RELOAD_QUIET_MS;
     return hiddenLongEnough || now - lastInputAt >= AUTO_RELOAD_QUIET_MS;
   };
-  const mayReload = (release: string) => !stopped && quiet() && read(deps.storage, RELOADED_FOR_KEY) !== release && deps.canReloadSilently();
+  const safeTime = () => deps.reloadWhenSafe
+    ? deps.doc.visibilityState === "hidden" || Date.now() - lastInputAt >= RELEASE_INPUT_GRACE_MS
+    : quiet();
+  const mayReload = (release: string) => !stopped && safeTime() && read(deps.storage, RELOADED_FOR_KEY) !== release && deps.canReloadSilently();
 
   // Once per release (a CDN still serving the old files must not make it
   // reload forever), and only once that is remembered. `fresh`: the release
@@ -192,18 +236,20 @@ export function startWebVersionCheck(deps: WebVersionCheckDeps): () => void {
     let release = waiting.release;
     if (!fresh) {
       reloading = true;
-      let published: string | null;
+      let published: PublishedWebRelease | null;
       try {
         published = await deps.fetchPublishedRelease();
       } finally {
         reloading = false;
       }
-      if (published === deps.currentRelease) {
+      if (published?.release === deps.currentRelease) {
         withdraw();
+        if (published.notes.length) deps.publishNotice?.(published);
         return false;
       }
-      if (!published || !mayReload(published)) return false;
-      release = published;
+      if (!published || !mayReload(published.release)) return false;
+      deps.publishNotice?.(published);
+      release = published.release;
     }
     deps.prepareReload();
     if (!record(deps.storage, RELOADED_FOR_KEY, release)) return false;
@@ -214,8 +260,9 @@ export function startWebVersionCheck(deps: WebVersionCheckDeps): () => void {
 
   const scheduleLook = () => {
     if (stopped || recheck !== null) return;
-    const dueAt = Date.now() + AUTO_RELOAD_RECHECK_MS;
-    recheck = setTimeout(() => void lookAgain(dueAt), AUTO_RELOAD_RECHECK_MS);
+    const delay = deps.reloadWhenSafe ? RELEASE_INPUT_GRACE_MS : AUTO_RELOAD_RECHECK_MS;
+    const dueAt = Date.now() + delay;
+    recheck = setTimeout(() => void lookAgain(dueAt), delay);
   };
 
   const lookAgain = async (dueAt: number) => {
@@ -225,33 +272,38 @@ export function startWebVersionCheck(deps: WebVersionCheckDeps): () => void {
     if (await reloadIfSafe(false) || !waiting) return;
     if (!waiting.overdue && firstSeenAt !== null && Date.now() - firstSeenAt >= OVERDUE_BANNER_AFTER_MS) {
       waiting.overdue = true;
-      deps.showOverdue(waiting.release);
+      deps.showOverdue(waiting);
     }
     scheduleLook();
   };
 
-  const onNewRelease = async (release: string) => {
+  const onNewRelease = async (published: PublishedWebRelease) => {
+    const { release } = published;
     firstSeenAt ??= Date.now();
-    if (waiting?.release !== release) {
-      // A newer release again: its own banner, under its own id.
-      if (waiting?.overdue) deps.hideOverdue();
-      waiting = { release, overdue: false };
+    if (waiting?.release !== release && waiting?.overdue) deps.hideOverdue();
+    waiting = { ...published, overdue: waiting?.release === release && waiting.overdue };
+    if (!deps.requireConfirmation) {
+      if (await reloadIfSafe(true)) return;
+      scheduleLook();
     }
-    if (await reloadIfSafe(true)) return;
-    scheduleLook();
     if (read(deps.storage, DISMISSED_KEY) === release) return;
-    deps.showPrompt(release);
+    deps.showPrompt(published);
   };
 
   const check = async () => {
-    if (checking || stopped) return;
+    if (checking || stopped || ((deps.requireConfirmation || deps.reloadWhenSafe) && deps.doc.visibilityState === "hidden")) return;
     checking = true;
     lastCheckAt = Date.now();
     try {
       const published = await deps.fetchPublishedRelease();
       if (stopped || !published) return;
-      if (published === deps.currentRelease) withdraw();
-      else await onNewRelease(published);
+      if (published.release === deps.currentRelease) {
+        withdraw();
+        if (published.notes.length) deps.publishNotice?.(published);
+      } else {
+        deps.publishNotice?.(published);
+        await onNewRelease(published);
+      }
     } finally {
       checking = false;
     }
@@ -293,6 +345,7 @@ export function startWebVersionCheck(deps: WebVersionCheckDeps): () => void {
   for (const type of INPUT_EVENTS) deps.doc.addEventListener(type, used, { capture: true, passive: true });
   deps.win.addEventListener("blur", onWindowBlur);
   deps.win.addEventListener("storage", onStorage);
+  if (deps.requireConfirmation || deps.reloadWhenSafe) void check();
   schedule();
   return () => {
     stopped = true;
@@ -326,15 +379,19 @@ function deviceStore(): SessionStore | null {
  * from before it. The Update button's and the automatic reload's alike; the
  * same URL, so the open channel, thread and panel come back.
  */
+let userReloadStarted = false;
 export async function reloadOntoPublishedRelease(): Promise<void> {
+  if (userReloadStarted) return;
+  userReloadStarted = true;
   await dropKeptShell().catch(() => {});
+  prepareReload();
   window.location.reload();
 }
 
 /** The 24-hour banner, unless it was already put away for this release on this device. */
-export function showOverdueWebVersionBanner(release: string): void {
+export function showOverdueWebVersionBanner({ release, notes }: PublishedWebRelease): void {
   if (read(deviceStore(), OVERDUE_DISMISSED_KEY) === release) return;
-  useWebVersionPromptStore.setState({ release, overdue: true });
+  useWebVersionPromptStore.setState({ release, notes, overdue: true });
 }
 
 /**
@@ -351,7 +408,7 @@ export function dismissWebVersionPrompt({ keepButton = false }: { keepButton?: b
     return;
   }
   if (release) record(sessionStore(), DISMISSED_KEY, release);
-  useWebVersionPromptStore.setState({ release: null, overdue: false });
+  useWebVersionPromptStore.setState({ release: null, notes: [], overdue: false });
 }
 
 /**
@@ -365,16 +422,30 @@ export function dismissWebVersionPrompt({ keepButton = false }: { keepButton?: b
 export function installWebVersionCheck(): void {
   if (import.meta.env.DEV || import.meta.env.MODE === "test" || FRONTEND_RELEASE_IDENTITY.releaseId === null) return;
   if (getOfflineBundleHost().kind !== "none" || isHostShell()) return;
-  startWebVersionCheck({
-    currentRelease: WEB_RELEASE,
+  startReleaseNoticeChecks(WEB_RELEASE);
+}
+
+export function startReleaseNoticeChecks(currentRelease: string): () => void {
+  useWebReleaseNotice.setState({ notice: readReleaseNotice() });
+  return startWebVersionCheck({
+    currentRelease,
     fetchPublishedRelease: fetchPublishedWebRelease,
-    canReloadSilently: () => canReloadWithoutLosingWork(document),
+    reloadWhenSafe: true,
+    publishNotice: publishReleaseNotice,
+    canReloadSilently: () => {
+      // The self-hosted recorder can be active before it has text to save as a draft.
+      const voiceActive = document.querySelector('[data-raft-voice-active="true"], [data-testid="composer-voice-input"].animate-pulse, [data-rvb].animate-pulse');
+      return !voiceActive && canReloadWithoutLosingWork(document);
+    },
     prepareReload,
     reload: () => void reloadOntoPublishedRelease(),
-    showPrompt: (release) => useWebVersionPromptStore.setState({ release }),
-    showOverdue: showOverdueWebVersionBanner,
-    hideOverdue: () => useWebVersionPromptStore.setState({ overdue: false }),
-    hidePrompt: () => useWebVersionPromptStore.setState({ release: null, overdue: false }),
+    showPrompt: () => {},
+    showOverdue: () => {},
+    hideOverdue: () => {},
+    hidePrompt: () => {
+      const { notice } = useWebReleaseNotice.getState();
+      if (notice && notice.release !== currentRelease) saveReleaseNotice(null);
+    },
     storage: sessionStore(),
     doc: document,
     win: window,

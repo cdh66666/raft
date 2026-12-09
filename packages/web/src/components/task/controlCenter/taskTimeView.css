@@ -1,0 +1,103 @@
+/* Chart uses mark geometry, not hue, for meaning. All ink is from the current Raft theme. */
+.raft-task-time {
+  --rtt-label-width: clamp(8.5rem, 25%, 14rem);
+  --rtt-edge: 15px;
+  --rtt-grid: var(--line-hairline, GrayText);
+  --rtt-ink: var(--foreground, CanvasText);
+  --rtt-secondary: var(--foreground-muted, CanvasText);
+  --rtt-paper: var(--layer-canvas, Canvas);
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--rtt-ink);
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.raft-task-time :is(.rtt-header, .rtt-pages) { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.raft-task-time .rtt-header h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.raft-task-time .rtt-header p { margin: .2rem 0 0; color: var(--rtt-secondary); font-size: .75rem; }
+.raft-task-time :is(.rtt-legend, .rtt-rows) { margin: 0; padding: 0; list-style: none; }
+.raft-task-time .rtt-legend { display: flex; flex-wrap: wrap; gap: .25rem .85rem; margin: .55rem 0; font-size: .75rem; color: var(--rtt-secondary); }
+.raft-task-time .rtt-legend li { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
+.raft-task-time .rtt-glyph { width: 14px; height: 14px; flex: none; color: var(--rtt-ink); }
+.raft-task-time :is(.rtt-legend-solid, .rtt-legend-dash) { width: 14px; border-top: 2px solid var(--rtt-ink); }
+.raft-task-time .rtt-legend-dash { border-top-style: dashed; }
+.raft-task-time :is(.rtt-axis, .rtt-row) { display: grid; grid-template-columns: var(--rtt-label-width) minmax(0, 1fr); align-items: center; }
+.raft-task-time .rtt-axis-title { color: var(--rtt-secondary); font-size: .75rem; padding-left: .4rem; }
+.raft-task-time .rtt-plot-padding { padding-inline: var(--rtt-edge); min-width: 0; }
+.raft-task-time .rtt-tick-wrap { height: 24px; }
+.raft-task-time .rtt-plot-inner { position: relative; width: 100%; height: 100%; }
+.raft-task-time .rtt-tick { position: absolute; transform: translateX(-50%); top: 1px; color: var(--rtt-secondary); font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.raft-task-time .rtt-tick[data-edge="first"] { transform: none; }
+.raft-task-time .rtt-tick[data-edge="last"] { transform: translateX(-100%); }
+.raft-task-time .rtt-row { min-width: 0; border-top: 1px solid var(--rtt-grid); }
+.raft-task-time .rtt-row:last-child { border-bottom: 1px solid var(--rtt-grid); }
+.raft-task-time .rtt-row-heading { min-width: 0; padding: .35rem .65rem .35rem 0; }
+.raft-task-time .rtt-task-link { height: auto; min-height: 26px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; justify-content: flex-start; padding: .25rem .4rem; font-weight: 600; }
+.raft-task-time .rtt-meta { display: block; padding-inline: .4rem; color: var(--rtt-secondary); font-size: .75rem; overflow-wrap: anywhere; }
+.raft-task-time .rtt-plot { height: 98px; }
+.raft-task-time .rtt-grid { position: absolute; inset-block: 0; width: 1px; background: var(--rtt-grid); pointer-events: none; }
+.raft-task-time .rtt-mark {
+  position: absolute;
+  display: grid;
+  width: 26px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--rtt-ink);
+  background: transparent;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+.raft-task-time .rtt-mark[data-mark="start"] { top: 13px; }
+.raft-task-time .rtt-mark[data-mark="forecast"] { top: 37px; }
+.raft-task-time .rtt-mark[data-mark="due"] { top: 61px; }
+.raft-task-time .rtt-mark[data-mark="finish"] { top: 85px; }
+.raft-task-time .rtt-mark .rtt-glyph { background: var(--rtt-paper); box-shadow: 0 0 0 2px var(--rtt-paper); border-radius: 2px; }
+.raft-task-time .rtt-span { position: absolute; display: grid; align-items: center; top: 1px; min-width: 1px; height: 24px; padding: 0; border: 0; color: var(--rtt-ink); background: transparent; cursor: pointer; }
+.raft-task-time .rtt-span span { display: block; width: 100%; height: 2px; background: currentColor; border-radius: 4px; }
+.raft-task-time .rtt-span[data-span="forecast"] span { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 9px); }
+.raft-task-time :is(.rtt-mark, .rtt-span):hover { background: var(--fill-subtle, transparent); }
+.raft-task-time :is(.rtt-mark, .rtt-span):focus-visible { outline: 2px solid var(--line-strong, CanvasText); outline-offset: -2px; }
+.raft-task-time :is(.rtt-empty-dates, .rtt-inspection) { margin: 0; color: var(--rtt-secondary); font-size: .75rem; padding: .45rem .4rem; }
+.raft-task-time .rtt-inspection { min-height: 35px; font-variant-numeric: tabular-nums; }
+.raft-task-time .rtt-inspection strong { color: var(--rtt-ink); }
+.raft-task-time .rtt-table { table-layout: fixed; border-collapse: collapse; width: 100%; font-size: .75rem; }
+.raft-task-time .rtt-table :is(th, td) { text-align: left; border-top: 1px solid var(--rtt-grid); padding: .35rem .25rem; vertical-align: top; overflow-wrap: anywhere; }
+.raft-task-time .rtt-table thead th:first-child { width: 28%; }
+.raft-task-time .rtt-table caption { text-align: left; padding: .4rem .25rem; color: var(--rtt-secondary); }
+.raft-task-time .rtt-table time { font-variant-numeric: tabular-nums; }
+.raft-task-time .rtt-pages { margin-top: .25rem; }
+.raft-task-time .rtt-pages span { color: var(--rtt-secondary); font-size: .75rem; font-variant-numeric: tabular-nums; }
+@container (max-width: 640px) {
+  .raft-task-time :is(.rtt-axis, .rtt-row) { grid-template-columns: minmax(0, 1fr); }
+  .raft-task-time .rtt-axis-title { display: none; }
+  .raft-task-time .rtt-row-heading { padding-bottom: .15rem; }
+  .raft-task-time .rtt-meta { display: inline-block; }
+}
+@media (forced-colors: active) {
+  .raft-task-time .rtt-mark .rtt-glyph { box-shadow: none; }
+  .raft-task-time .rtt-grid { background: GrayText; }
+  .raft-task-time .rtt-span span { height: 0; background: none; border-top: 2px solid CanvasText; }
+  .raft-task-time .rtt-span[data-span="forecast"] span { background: none; border-top: 2px dashed CanvasText; }
+}
+
+/* The frame colour is for chrome; reading surfaces need their matching ink. */
+.cc-tasks-route,.cc-native-time,.cc-tasks-route .cc-time-toolbar{background:var(--layer-canvas);color:var(--foreground);}
+.raft-task-time{background:var(--rtt-paper);color:var(--rtt-ink);}
+.raft-task-time .rtt-row-heading{padding-block:.55rem;}
+.raft-task-time .rtt-row-top,.raft-task-time .rtt-summary{display:flex;align-items:baseline;gap:.22rem .45rem;flex-wrap:wrap;min-width:0;}
+.raft-task-time .rtt-row-top{align-items:center;}.raft-task-time .rtt-task-link{font-size:.9375rem;font-weight:650;min-height:38px;}
+.raft-task-time .rtt-summary{padding-inline:.4rem;color:var(--rtt-secondary);font-size:.8125rem;}.rtt-summary time{font-variant-numeric:tabular-nums;color:var(--rtt-ink);}
+.raft-task-time .rtt-urgency{font-size:.75rem;border:1px solid var(--line-seam);padding:1px 6px;border-radius:var(--radius-control,5px);color:var(--rtt-ink);}
+.raft-task-time [data-urgency="0"] .rtt-urgency,.raft-task-time [data-urgency="1"] .rtt-urgency{border-inline-start:4px solid var(--danger-graphic,#ad3939);font-weight:700;}
+.raft-task-time [data-urgency="2"] .rtt-urgency{border-inline-start:4px solid var(--warning-graphic,#a65c00);}
+.raft-task-time .rtt-key{margin:.35rem .4rem .5rem;font-size:.75rem;color:var(--rtt-secondary);}.rtt-key summary{cursor:pointer;display:list-item;width:fit-content;}.rtt-zone{display:block;margin-top:.35rem;}
+.raft-task-time .rtt-inspection:empty{min-height:0;padding:0;}
+@container (max-width:640px){.raft-task-time .rtt-summary{gap:.2rem .65rem;}.raft-task-time .rtt-task-link{min-height:44px;}}
+
+.raft-task-time .rtt-groups{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:.45rem .1rem;border-bottom:1px solid var(--line-hairline);margin-bottom:.35rem;}
+.raft-task-time .rtt-groups button{font-size:var(--text-caption);}.raft-task-time .rtt-undated-note{font-size:var(--text-callout);line-height:1.4;color:var(--foreground-muted);margin:.8rem .4rem;}
+.raft-task-time .rtt-row:has(.rtt-empty-dates){grid-template-columns:1fr;}.raft-task-time .rtt-row>.rtt-empty-dates{display:none;}
+@container (max-width:640px){.raft-task-time .rtt-groups button{min-height:44px;}.raft-task-time .rtt-header>button{min-height:44px;}}

@@ -147,6 +147,8 @@ export function catalogPartsPlugin(): Plugin {
   let firstPartFacades = new Set<string>();
   let first: Set<string> | null = null;
   let firstOf: object | null = null;
+  // Windows preview only: Rolldown module ids use forward slashes.
+  const moduleId = (p: string) => resolve(root, p).replaceAll("\\", "/");
   return {
     name: "raft-catalog-parts",
     apply: "build",
@@ -160,18 +162,18 @@ export function catalogPartsPlugin(): Plugin {
       if (error) return;
       bootFacades = new Set();
       for (const loader of BOOT_CHUNK_LOADERS) {
-        const info = this.getModuleInfo(resolve(root, loader));
+        const info = this.getModuleInfo(moduleId(loader));
         if (!info?.dynamicallyImportedIds.length) this.error(`catalog parts: ${loader} (BOOT_CHUNK_LOADERS) is not in the build or loads nothing`);
         for (const id of info!.dynamicallyImportedIds) bootFacades.add(id);
       }
       firstPartFacades = new Set();
       for (const page of FIRST_PART_PAGES) {
-        const id = resolve(root, page);
+        const id = moduleId(page);
         if (!this.getModuleInfo(id)) this.error(`catalog parts: ${page} (FIRST_PART_PAGES) is not in the build`);
         firstPartFacades.add(id);
       }
       for (const page of BOOT_CHUNK_PAGES) {
-        const id = resolve(root, page);
+        const id = moduleId(page);
         if (!this.getModuleInfo(id)) this.error(`catalog parts: ${page} (BOOT_CHUNK_PAGES) is not in the build`);
         bootFacades.add(id);
       }

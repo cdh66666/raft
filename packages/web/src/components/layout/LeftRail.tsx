@@ -39,6 +39,7 @@ import { useComputerAttentionDot, useMarkComputerAttentionSeen } from "../../hoo
 import { useAppsPageAttention } from "./serverPagesAttention";
 import { useArtifactsRailShown } from "./artifactsRailEntry";
 import { PublicServerSwitcherTrigger } from "./PublicServerSwitcherTrigger";
+import { CenterNavigationEntry } from "../task/controlCenter/CenterWorkspaceSlot";
 import { RailTabButton } from "./RailTabButton";
 import AvatarSlot from "../ui/AvatarSlot";
 import ServerSwitcherMenu from "../ui/ServerSwitcherMenu";
@@ -577,6 +578,7 @@ export function LeftRail({ hidden, topBar = false, sidebarToggle = null, publicP
           highlighted at a time. */}
       <AppRailNav className="relative w-full">
         <SortableRailTabs tabs={railTabs} />
+        <CenterNavigationEntry/>
         {/* A Guest's Saved list (#triage:#551). Not one of the sortable tabs:
             only a Guest has it, so it follows them rather than taking a place
             in the account's one saved order (raft-shared RAIL_TAB_IDS). */}

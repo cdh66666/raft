@@ -26,7 +26,8 @@ import { Button } from "@botiverse/raft-ui";
 /** How long after the row appears a press still belongs to the one that submitted. */
 const UNDO_SETTLE_MS = 500;
 
-export function QuestionSubmittedUndo({ onUndo, scope, className }: {
+export function QuestionSubmittedUndo({ onUndo, scope, className, pendingLabel }: {
+  pendingLabel?: string;
   onUndo: () => void;
   /** The form: focus comes from it, and goes back to it after Undo. */
   scope: { readonly current: HTMLElement | null };
@@ -51,7 +52,7 @@ export function QuestionSubmittedUndo({ onUndo, scope, className }: {
   }, [onUndo, scope]);
   return (
     <div className={`flex min-w-0 items-center text-callout text-foreground-muted ${className ?? ""}`} data-question-submit-waiting="">
-      <span>{formatMessage({ id: "actionCard.question.submitted" })}</span>
+      <span>{pendingLabel ?? formatMessage({ id: "actionCard.question.submitted" })}</span>
       {/* The `·` is drawn (CSS), as CommittedByLine's: punctuation, not copy, and not read aloud. */}
       <span aria-hidden="true" className="mx-1 before:content-['·']" data-question-submit-dot="" />
       <Button ref={buttonRef} type="button" variant="ghost" size="sm" onClick={undo} onKeyDown={ignoreRepeatedKey} data-question-submit-undo="">
@@ -62,9 +63,9 @@ export function QuestionSubmittedUndo({ onUndo, scope, className }: {
 }
 
 /** A polite live region, mounted with the form: says "Submitted" while the answer waits. */
-export function QuestionSubmitStatus({ waiting }: { waiting: boolean }) {
+export function QuestionSubmitStatus({ waiting, pendingLabel }: { waiting: boolean; pendingLabel?:string }) {
   const { formatMessage } = useIntl();
-  const text = waiting ? formatMessage({ id: "actionCard.question.submitted" }) : "";
+  const text = waiting ? (pendingLabel ?? formatMessage({ id: "actionCard.question.submitted" })) : "";
   return <span role="status" aria-live="polite" className="sr-only" data-question-submit-status="">{text}</span>;
 }
 

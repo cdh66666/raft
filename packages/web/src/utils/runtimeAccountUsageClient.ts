@@ -15,6 +15,19 @@ import api from "../api/client";
 
 export const RUNTIME_ACCOUNT_USAGE_CLIENT_CACHE_MS = 60_000;
 
+/** Re-read stored snapshots while the tab is visible. The Computer collects on its own schedule. */
+export function pollVisibleUsageSnapshots(read: () => void): () => void {
+  const readWhenVisible = () => {
+    if (document.visibilityState !== "hidden") read();
+  };
+  const interval = window.setInterval(readWhenVisible, RUNTIME_ACCOUNT_USAGE_CLIENT_CACHE_MS + 1_000);
+  document.addEventListener("visibilitychange", readWhenVisible);
+  return () => {
+    window.clearInterval(interval);
+    document.removeEventListener("visibilitychange", readWhenVisible);
+  };
+}
+
 /**
  * What this build declares on the requests that answer with a usage
  * snapshot (read, refresh, limit reset): its parser reads a window's `scope`,

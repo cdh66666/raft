@@ -1,3 +1,5 @@
+import { TaskOriginalMessages } from './controlCenter/TaskOriginalMessages';
+import { CenterHeaderTrigger, CenterWorkspaceSlot } from './controlCenter/CenterWorkspaceSlot';
 import { Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { ArrowLeft, ArrowRight, ChevronDown, X } from "lucide-react";
@@ -193,7 +195,7 @@ export default function TaskConversationDialog({ presentation, onClose, page = f
   );
   const body = (
     <div className="@container/task-dialog relative flex min-h-0 flex-1" onKeyDown={onKeyDown}>
-      {conversation}
+      <CenterWorkspaceSlot kind="task-detail">{conversation}</CenterWorkspaceSlot>
       {profile ? (
         <div
           className="absolute inset-0 z-cover flex min-h-0 flex-col bg-layer-canvas @min-[720px]/task-dialog:static @min-[720px]/task-dialog:w-[400px] @min-[720px]/task-dialog:shrink-0 @min-[720px]/task-dialog:border-l @min-[720px]/task-dialog:border-line-hairline"
@@ -253,8 +255,8 @@ function TaskConversationLoading({ onClose, mobile }: { onClose: () => void; mob
           </PanelAction>
         ) : null}
         <div className={BAR_NAME_CLASS} aria-hidden="true" data-testid="task-modal-bar-loading">
-          <div className={BAR_REF_CLASS}><SkeletonTextBar className="w-28" /></div>
           <div className={BAR_LABEL_CLASS}><SkeletonTextBar className="w-16" /></div>
+          <div className={BAR_REF_CLASS}><SkeletonTextBar className="w-28" /></div>
         </div>
         {!mobile ? (
           <PanelActions>
@@ -321,7 +323,19 @@ function TaskConversationBar({ task, conversationChannelId, onClose, onLeave, mo
       nav.toChannel(task.channelId);
     }
   }, [nav, onLeave, task.channelId, task.channelType, task.hostMessageId, task.sourceMessageId]);
-  const label = formatMessage({ id: "task.modal.taskWithNumber" }, { taskNumber: task.taskNumber });
+  const label = task.title;
+  const sourceId = (() => {
+    const display = taskSourceDisplay(task);
+    return display?.kind === "message" ? display.id : null;
+  })();
+  // The head scrolls away on a phone, taking the Source row with it. The bar's
+  // menu keeps a Source entry at every width (#65).
+  const openSource = useCallback(() => {
+    if (!sourceId) return;
+    onLeave();
+    if (task.channelType === "dm") nav.toDmMessage(task.channelId, sourceId);
+    else nav.toMessage(task.channelId, sourceId);
+  }, [nav, onLeave, sourceId, task.channelId, task.channelType]);
   // The head has scrolled away (a phone): the bar names the task's state, and
   // selecting it pulls the head down over the messages (Kirby, for artin,
   // #proj-mobile:75baab6e). Scrolling back up to it lost the reader's place.
@@ -352,7 +366,6 @@ function TaskConversationBar({ task, conversationChannelId, onClose, onLeave, mo
         ) : null}
         {/* One line on a desktop (a 44px head): the label, then the ref after it. */}
         <div className={BAR_NAME_CLASS}>
-          <div className={BAR_REF_CLASS} data-testid="task-modal-bar-ref">{ref}</div>
           {summarized ? (
             <button
               ref={summaryRef}
@@ -381,15 +394,24 @@ function TaskConversationBar({ task, conversationChannelId, onClose, onLeave, mo
           ) : (
             <div className={BAR_LABEL_CLASS} data-testid="task-modal-bar-label">{label}</div>
           )}
+          <div className={BAR_REF_CLASS} data-testid="task-modal-bar-ref">{ref}</div>
         </div>
         <PanelActions>
+          <CenterHeaderTrigger testId="open-center-in-task"/>
           {conversationChannelId && <ThreadAgentFollowers threadChannelId={conversationChannelId} variant="header" subject="task" onOpenProfile={onOpenProfile}
             folded={foldedFollowers} />}
           <ThreadOverflowMenu
             subject="task"
-            leadingItems={hasFollowers && !followersShown ? (
-              <DropdownMenuItem onClick={openFollowers} data-testid="task-overflow-followers">{formatMessage({ id: "thread.followers.title" })}</DropdownMenuItem>
-            ) : undefined}
+            leadingItems={
+              <>
+                {sourceId ? (
+                  <DropdownMenuItem onClick={openSource} data-testid="task-overflow-source">{formatMessage({ id: "task.source.open" })}</DropdownMenuItem>
+                ) : null}
+                {hasFollowers && !followersShown ? (
+                  <DropdownMenuItem onClick={openFollowers} data-testid="task-overflow-followers">{formatMessage({ id: "thread.followers.title" })}</DropdownMenuItem>
+                ) : null}
+              </>
+            }
             threadChannelId={conversationChannelId}
             parentMessageId={null}
             follow={follow}
@@ -503,6 +525,7 @@ function TaskConversationHead({ task, onLeave, divider, onOpenProfile }: {
   return (
     <Suspense fallback={null}>
       <TaskModalHead task={task} propertyRows={propertyRows} divider={divider} onOpenProfile={onOpenProfile} />
+      {false ? <TaskOriginalMessages task={task} instructionOnly/> : null}
     </Suspense>
   );
 }

@@ -9,6 +9,7 @@ import type { MessageId } from "../../i18n/messages/en";
 import type { Machine } from "../../store/machineStore";
 import { formatActivityText, formatAgentDisplayStateText } from "../../utils/activity";
 import { MemberEntryAppTag, MemberEntryAvatar, MemberEntryRoleWord } from "./MemberEntryParts";
+import { AgentQuotaInline } from "../../components/machine/AgentQuotaBars";
 import { agentReasoningEffortFact, agentRuntimeFacts } from "./memberEntryFacts";
 import { useRuntimeDeprecatedHere } from "../../hooks/useServerRuntimeCatalog";
 import { MemberMenuTrigger } from "./MemberMenuTrigger";
@@ -173,6 +174,7 @@ const AgentRow = memo(function AgentRow({ entry, machine, showComputer, selected
             {agent.description}
           </ListRowSubtitle>
         ) : null}
+        <AgentQuotaInline agent={agent} />
         {folded ? (
           <ListRowMeta className={usage ? "@[1040px]/members-list:hidden" : "@[760px]/members-list:hidden"} aria-hidden>
             {folded}

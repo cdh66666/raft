@@ -325,8 +325,8 @@ export function injectLocaleCatalogMap(html: string, map: Record<string, string>
   return injectHeadJson(html, BOOT_LOCALE_CATALOGS_ID, map);
 }
 
-type ManifestChunk = { file: string; isEntry?: boolean; imports?: string[] };
-const SIGN_IN_PAGE_SOURCE = "src/components/auth/SignInPage.tsx";
+type ManifestChunk = { file: string; isEntry?: boolean; imports?: string[]; css?: string[] };
+const SIGN_IN_PAGE_SOURCE = "src/boot/lightweightLogin.ts";
 
 /**
  * The sign-in page's JS files outside the first download (its chunk and the
@@ -366,13 +366,15 @@ export async function renderBootShellPage(root: string, configFile: string | fal
   const html = await readFile(indexPath, "utf8");
   // Rendered already (a plain `vite build` renders it in closeBundle): once is enough.
   if (html.includes("data-boot-shell")) throw new Error("boot shell: index.html already has the shell; run `vite build` again first");
-  const href = /<link rel="stylesheet"[^>]*href="\/([^"]+\.css)"/.exec(html)?.[1];
-  if (!href) throw new Error("boot shell: no app stylesheet in index.html");
+  const manifest = JSON.parse(await readFile(join(outDir, ".vite", "manifest.json"), "utf8")) as Record<string, ManifestChunk>;
+  const href = /<link rel="stylesheet"[^>]*href="\/([^"]+\.css)"/.exec(html)?.[1]
+    ?? manifest["src/appBoot.tsx"]?.css?.[0]
+    ?? Object.values(manifest).find((c) => c.css && c.css.length > 0)?.css?.[0];
+  if (!href) throw new Error("boot shell: no app stylesheet in index.html or manifest");
   const appCss = await readFile(join(outDir, href), "utf8");
   const markup = await renderBootShellMarkup(root, configFile);
   const shell = `<div data-boot-shell="" class="contents">${markup}</div>`;
   const parts = JSON.parse(await readFile(join(outDir, CATALOG_PARTS_FILE), "utf8")) as Record<string, unknown>;
-  const manifest = JSON.parse(await readFile(join(outDir, ".vite", "manifest.json"), "utf8")) as Record<string, ManifestChunk>;
   const withCatalogs = injectSignInFiles(injectLocaleCatalogMap(html, localeCatalogMap(parts)), signInPreloadFiles(manifest));
   const page = injectMetaCsp(injectBootShell(withCatalogs, markup, criticalCss(appCss, shell) + BOOT_SHELL_CSS));
   assertMetaCsp(page);

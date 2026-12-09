@@ -113,7 +113,7 @@ function sharedWithoutSideEffectsPlugin(): Plugin {
   };
 }
 
-const webEntry = resolve(webRoot, "src/main.tsx");
+const webEntry = resolve(webRoot, "src/appBoot.tsx");
 
 // Diagnostic builds only: RAFT_WEB_KEEP_NAMES=1 keeps the `name` of functions
 // and classes through minification, so a render probe run against the built

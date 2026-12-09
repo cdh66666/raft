@@ -136,7 +136,13 @@ export function getComputerCommands(
 
   const platform = options.platform ?? "mac-linux";
 
-  const commandServerUrl = deploymentEnv === "production"
+  const selfHostedProfile = import.meta.env?.VITE_SELF_HOSTED_COMPUTER_PROFILE === "true";
+  const selfHostedUrl = import.meta.env?.VITE_API_URL?.trim().replace(/\/+$/, "") || serverUrl;
+  if (selfHostedProfile && (!selfHostedUrl || isDefaultComputerServerUrl(selfHostedUrl))) return null;
+
+  const commandServerUrl = selfHostedProfile
+    ? selfHostedUrl
+    : deploymentEnv === "production"
     ? isDefaultComputerServerUrl(serverUrl) ? null : serverUrl
     : deploymentEnv === "staging"
     ? STAGING_COMPUTER_SERVER_URL
@@ -146,7 +152,7 @@ export function getComputerCommands(
   const serverUrlArg = commandServerUrl ? ` --server-url ${commandServerUrl}` : "";
   const machineArg = options.machineId ? ` --machine ${options.machineId}` : "";
   const setupArgs = `${serverUrlArg}${machineArg}`;
-  if (deploymentEnv && ISOLATED_DEPLOYMENT_ENVS.has(deploymentEnv)) {
+  if (selfHostedProfile || (deploymentEnv && ISOLATED_DEPLOYMENT_ENVS.has(deploymentEnv))) {
     // `slug` is the canonical setup slug (same one used in `setup /${slug}`),
     // so the isolated home matches across web-generated command, #105 harness,
     // and manual QA. Every independent command carries the same env and invokes
@@ -154,25 +160,31 @@ export function getComputerCommands(
     // on the tester's default PATH. `paths.ts` reads
     // `RAFT_HOME || SLOCK_HOME`, so RAFT_HOME alone carries the state root.
     if (platform === "windows") {
-      const home = `$env:USERPROFILE\\.raft-computer-${slug}`;
+      const home = selfHostedProfile ? `$env:USERPROFILE\\.raft-selfhosted` : `$env:USERPROFILE\\.raft-computer-${slug}`;
       const environment = `$env:RAFT_HOME = "${home}"; $env:RAFT_COMPUTER_INSTALL_DIR = "$env:RAFT_HOME\\bin";`;
       const binary = `& "$env:RAFT_COMPUTER_INSTALL_DIR\\raft-computer.exe"`;
+      const run = (command: string) => selfHostedProfile
+        ? '& { $raftHomeBefore = $env:RAFT_HOME; $raftInstallBefore = $env:RAFT_COMPUTER_INSTALL_DIR; $raftBinaryBefore = $env:RAFT_COMPUTER_BINARY; $raftVersionBefore = $env:RAFT_COMPUTER_VERSION; try { '
+          + environment + ' $env:RAFT_COMPUTER_BINARY = "$env:RAFT_COMPUTER_INSTALL_DIR\\raft-computer.exe"; '
+          + command + ' } finally { $env:RAFT_HOME = $raftHomeBefore; $env:RAFT_COMPUTER_INSTALL_DIR = $raftInstallBefore; $env:RAFT_COMPUTER_BINARY = $raftBinaryBefore; $env:RAFT_COMPUTER_VERSION = $raftVersionBefore } }'
+        : environment + " " + command;
       return {
-        install: `${environment} ${windowsComputerInstallCommand(deploymentEnv, options.version)}`,
-        setup: `${environment} ${binary} setup /${slug}${setupArgs}`,
+        install: run(`${windowsComputerInstallCommand(deploymentEnv, options.version)}`),
+        setup: run(`${binary} setup /${slug}${setupArgs}`),
         installAndSetup: null,
-        status: `${environment} ${binary} status`,
-        doctor: `${environment} ${binary} doctor`,
-        upgrade: `${environment} ${binary} upgrade`,
-        restartService: `${environment} ${binary} restart`,
-        restart: `${environment} ${binary} restart /${slug}`,
-        stop: `${environment} ${binary} stop`,
-        start: `${environment} ${binary} start`,
+        status: run(`${binary} status`),
+        doctor: run(`${binary} doctor`),
+        upgrade: run(`${binary} upgrade`),
+        restartService: run(`${binary} restart`),
+        restart: run(`${binary} restart /${slug}`),
+        stop: run(`${binary} stop`),
+        start: run(`${binary} start`),
       };
     }
 
-    const home = `$HOME/.raft-computer-${slug}`;
-    const environment = `RAFT_HOME="${home}" RAFT_COMPUTER_INSTALL_DIR="${home}/bin"`;
+    const home = selfHostedProfile ? `$HOME/.raft-selfhosted` : `$HOME/.raft-computer-${slug}`;
+    const environment = `RAFT_HOME="${home}" RAFT_COMPUTER_INSTALL_DIR="${home}/bin"`
+      + (selfHostedProfile ? ` RAFT_COMPUTER_BINARY="${home}/bin/raft-computer"` : "");
     const binary = `"${home}/bin/raft-computer"`;
     return {
       install: `${environment} sh -c '${computerInstallCommand(deploymentEnv, options.version)}'`,

@@ -40,6 +40,7 @@ export function CreatedAgentRow({
         <AvatarSlot
           context="list-row"
           type="agent"
+          agentId={agentId}
           agentAvatarUrl={createdAgent.avatarUrl}
         />
       }

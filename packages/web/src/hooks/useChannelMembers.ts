@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { isAxiosError } from "axios";
 import type { AgentActivity, ChannelAdminBasis, ChannelRole, RuntimeErrorCode, ServerRole } from "@botiverse/raft-shared";
 import type { Agent } from "../store/agentStore";
 import { useAgentStore } from "../store/agentStore";
@@ -148,6 +149,7 @@ export function useChannelMembers(channelId: string, { enabled = true }: { enabl
     agents: ChannelAgent[];
     humans: ChannelHuman[];
     externalMembers: ChannelExternalMember[];
+    retryableFailure?: boolean;
   } | null>(null);
   const [roleChangeFailedChannelId, setRoleChangeFailedChannelId] = useState<string | null>(null);
   const roleChangeFailed = roleChangeFailedChannelId === channelId;
@@ -187,7 +189,14 @@ export function useChannelMembers(channelId: string, { enabled = true }: { enabl
     } catch (err) {
       console.error(`Failed to load members for channel ${channelId}:`, err);
       if (requestVersion !== requestVersionRef.current) return;
-      setResult({ channelId, agents: [], humans: [], externalMembers: [] });
+      const status = isAxiosError(err) ? err.response?.status : undefined;
+      setResult({
+        channelId,
+        agents: [],
+        humans: [],
+        externalMembers: [],
+        retryableFailure: status !== undefined && status >= 500 && status < 600,
+      });
     }
   }, [channelId, enabled]);
 
@@ -321,6 +330,7 @@ export function useChannelMembers(channelId: string, { enabled = true }: { enabl
     channelHumans,
     channelExternalMembers,
     loading,
+    retryableFailure: result?.channelId === channelId && result.retryableFailure === true,
     loadMembers,
     addAgent,
     addMembers,

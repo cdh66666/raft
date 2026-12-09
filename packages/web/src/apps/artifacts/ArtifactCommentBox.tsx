@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { FocusEvent, FormEvent, KeyboardEvent, ReactElement, RefObject, SyntheticEvent } from "react";
 import { useIntl } from "react-intl";
 import { matchesShortcut } from "../../features/shortcuts";
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp, Mic, Square, X } from "lucide-react";
 import {
   Badge,
   Button,
@@ -263,6 +263,12 @@ export default function ArtifactCommentBox({
   const picker = useMentionPicker({ source, group: groupCandidates, listboxLabel: formatMessage({ id: "artifacts.comments.mentionListLabel" }) });
   const { detect, dismiss, buildInsert, handleKeyDown: pickerKeyDown } = picker;
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const commentVoice = useRef<{ s: () => Promise<string | null>; c: () => void } | null>(null);
+  const commentVoicePending = useRef(false);
+  const latestCommentSend = useRef<((action: BoxAction) => Promise<ArtifactCommentBoxKeep>) | null>(null);
+  const [commentVoicePhase, setCommentVoicePhase] = useState<"i" | "r" | "b">("i");
+  const commentVoiceTarget = mode.kind === "edit" ? mode.comment.id : mode.replyTo?.id;
+  useEffect(() => () => commentVoice.current?.c(), [artifactId, mode.kind, commentVoiceTarget]);
   const pendingCaret = useRef<number | null>(null);
   // The caret put there without focusing the box: words handed in on touch (`insert`, focus plan rule 5).
   const caretOnly = useRef(false);
@@ -471,6 +477,23 @@ export default function ArtifactCommentBox({
   // What Enter does; Cmd/Ctrl+Enter does the other where the box offers both.
   const enterAction: BoxAction = batch || keeps?.enterSaves ? "draft" : "post";
   const send = useCallback(async (action: BoxAction): Promise<ArtifactCommentBoxKeep> => {
+    if (commentVoicePending.current) return "busy";
+    if (commentVoice.current) {
+      const field = inputRef.current;
+      const recording = commentVoice.current;
+      commentVoicePending.current = true;
+      let finalDraft: string | null = null;
+      try {
+        finalDraft = await recording.s();
+        if (!finalDraft || !field?.isConnected || inputRef.current !== field) return "unavailable";
+        // The native input event updates the composer before invoking its latest send callback.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      } finally {
+        commentVoicePending.current = false;
+      }
+      if (!field.isConnected || inputRef.current !== field || field.value !== finalDraft) return "unavailable";
+      return (await latestCommentSend.current?.(action)) ?? "unavailable";
+    }
     if (waiting || sending) return "busy";
     if (!comments || empty || !mayPost()) return "unavailable";
     if (action === "draft" && (!draftSaver || draftSaver.blocked || draftSaver.busy)) return "unavailable";
@@ -544,6 +567,8 @@ export default function ArtifactCommentBox({
       setSending(false);
     }
   }, [comments, empty, waiting, sending, mayPost, hold, mode, body, onDone, tellOwnText, dismiss, draftSaver, picked, revealSent, discardLocal, images]);
+
+  useLayoutEffect(() => { latestCommentSend.current = send; }, [send]);
 
   // The form's submit is its submit button's: Send, or the one action of a box that only keeps drafts.
   const submit = useCallback((event: FormEvent<HTMLFormElement>) => {
@@ -655,6 +680,16 @@ export default function ArtifactCommentBox({
           />
           <ComposerToolbar>
             <ComposerActions className="min-w-0">
+              <Button type="button" size="md" variant="ghost" aria-label="中文语音输入" aria-pressed={commentVoicePhase === "r"} disabled={commentVoicePhase === "b" || waiting || sending || !theirs || offDraft} data-raft-voice-active={commentVoicePhase !== "i" || undefined} data-testid="artifact-comment-voice-input" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                const field = inputRef.current;
+                if (!field) return;
+                const voice = (window as Window & { __rv?: (control: typeof commentVoice, read: () => string, write: (value: string) => void, phase: typeof setCommentVoicePhase) => Promise<void> }).__rv;
+                void voice?.(commentVoice, () => field.value, (value) => {
+                  if (!field.isConnected) return;
+                  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, value);
+                  field.dispatchEvent(new Event("input", { bubbles: true }));
+                }, setCommentVoicePhase);
+              }}>{commentVoicePhase === "r" ? <Square size={16} /> : <Mic size={18} />}</Button>
               {attachable ? <CommentImageAttachButton onFiles={images.add} /> : null}
               {toolbarCancel ? (
                 <Button variant="ghost" size="md" onClick={cancel} data-testid="artifact-comment-cancel">{formatMessage({ id: "artifacts.comments.cancel" })}</Button>
@@ -690,7 +725,7 @@ export default function ArtifactCommentBox({
                       type="submit"
                       variant={keeps.enterSaves ? "outline" : "primary"}
                       size="md"
-                      disabled={empty || waiting || sending || arming || !theirs}
+                      disabled={(empty && commentVoicePhase === "i") || waiting || sending || arming || !theirs}
                       data-testid="artifact-comment-send"
                       data-enter={keeps.enterSaves ? undefined : ""}
                     >
@@ -702,7 +737,7 @@ export default function ArtifactCommentBox({
                 <ComposerSubmit
                   size="icon-md"
                   aria-label={formatMessage({ id: mode.kind === "edit" ? "artifacts.comments.save" : "artifacts.comments.send" })}
-                  disabled={empty || waiting || sending || arming || !theirs}
+                  disabled={(empty && commentVoicePhase === "i") || waiting || sending || arming || !theirs}
                   data-testid="artifact-comment-send"
                 >
                   <ArrowUp />

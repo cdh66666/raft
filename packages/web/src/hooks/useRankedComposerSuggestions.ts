@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clearClockTimeout, setClockTimeout } from "@botiverse/raft-shared";
-import { rankBasicComposerSuggestions, rankComposerSuggestions } from "../utils/composerSuggestionSearch";
+import {
+  ensureComposerPinyinLoaded,
+  isComposerPinyinLoaded,
+  rankBasicComposerSuggestions,
+  rankComposerSuggestions,
+  subscribeComposerPinyinLoaded,
+} from "../utils/composerSuggestionSearch";
 import type { ComposerSuggestionSearchEntry, ComposerSuggestionSearchField } from "../utils/composerSuggestionSearch";
 
 const DEFAULT_WORKER_THRESHOLD = 200;
@@ -29,6 +35,7 @@ interface ComposerSuggestionWorkerResponse {
 
 interface UseRankedComposerSuggestionsOptions {
   workerThreshold?: number;
+  enabled?: boolean;
 }
 
 interface WorkerState<T> {
@@ -58,7 +65,7 @@ export function useRankedComposerSuggestions<T>(
 export function useRankedComposerSuggestionsOrPending<T>(
   query: string,
   entries: ComposerSuggestionSearchEntry<T>[],
-  { workerThreshold = DEFAULT_WORKER_THRESHOLD }: UseRankedComposerSuggestionsOptions = {},
+  { workerThreshold = DEFAULT_WORKER_THRESHOLD, enabled }: UseRankedComposerSuggestionsOptions = {},
 ): T[] | null {
   const requestIdRef = useRef(0);
   const workerRef = useRef<Worker | null>(null);
@@ -69,9 +76,18 @@ export function useRankedComposerSuggestionsOrPending<T>(
   const workerStateIsResetRef = useRef(true);
   const [workerState, setWorkerState] = useState<WorkerState<T>>({ pendingRequestId: 0, result: null });
   const [workerUnavailable, setWorkerUnavailable] = useState(false);
+  const [pinyinReady, setPinyinReady] = useState(isComposerPinyinLoaded);
   const canUseWorker = typeof Worker !== "undefined";
   const needsWorker = query.trim().length > 0 && entries.length >= workerThreshold;
   const shouldUseWorker = needsWorker && canUseWorker && !workerUnavailable;
+  const shouldLoadPinyin = enabled ?? query.trim().length > 0;
+
+  useEffect(() => {
+    if (!shouldLoadPinyin || isComposerPinyinLoaded()) return;
+    const unsubscribe = subscribeComposerPinyinLoaded(() => setPinyinReady(true));
+    void ensureComposerPinyinLoaded();
+    return unsubscribe;
+  }, [shouldLoadPinyin]);
 
   // oxlint-disable react-doctor/no-adjust-state-on-prop-change, react-doctor/no-cascading-set-state -- This state tracks an async worker request lifecycle keyed by query/entries. The result cannot be derived during render because it arrives from a different thread.
   useEffect(() => {
@@ -174,9 +190,10 @@ export function useRankedComposerSuggestionsOrPending<T>(
   }, []);
 
   return useMemo(() => {
+    void pinyinReady;
     if (needsWorker && !shouldUseWorker) return rankBasicComposerSuggestions(query, entries);
     if (!shouldUseWorker) return rankComposerSuggestions(query, entries);
     if (!workerState.result) return null;
     return workerState.result.suggestions;
-  }, [entries, needsWorker, query, shouldUseWorker, workerState.result]);
+  }, [entries, needsWorker, pinyinReady, query, shouldUseWorker, workerState.result]);
 }

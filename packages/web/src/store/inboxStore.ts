@@ -76,6 +76,18 @@ import { normalizeTaskConversationRow } from "../utils/taskConversation";
 import type { TaskConversationRowFields } from "../utils/taskConversation";
 import { useServerStore } from "./serverStore";
 import { inboxStateForActivityFilter, readActivityFilterChoice } from "./activityFilterPreference";
+function readActivityChannelFilter(serverId: string | null | undefined): string | null {
+  if (!serverId) return null;
+  try { return localStorage.getItem("raft.activity.channelFilter." + serverId) || null; } catch { return null; }
+}
+function writeActivityChannelFilter(serverId: string | null | undefined, channelId: string | null): void {
+  if (!serverId) return;
+  try {
+    const key = "raft.activity.channelFilter." + serverId;
+    if (channelId) localStorage.setItem(key, channelId);
+    else localStorage.removeItem(key);
+  } catch {}
+}
 import { registerThreadUnfollowedListener, useThreadStore } from "./threadStore";
 import { applyTaskToInboxItems } from "../utils/taskMetadata";
 import type { TaskMetadataUpdate } from "../utils/taskMetadata";
@@ -1594,6 +1606,7 @@ export const useInboxStore = create<InboxState>((set, get) => ({
   },
 
   setChannelFilterId: (channelFilterId) => {
+    writeActivityChannelFilter(useServerStore.getState().current?.id, channelFilterId);
     if (get().channelFilterId === channelFilterId) return;
     inboxUnfollowedLoadGeneration += 1;
     set({ channelFilterId, items: [], acceptedWindowGeneration: "", hasAcceptedWindow: false, savedWindow: false, loadFailed: false, unfollowedItems: [], unfollowedLoading: false, unfollowedLoaded: false, unfollowedWindowGeneration: null, loaded: false, hasMore: true, totalCount: 0, objectCount: 0, totalUnreadCount: 0, scrollTop: 0 });
@@ -3001,7 +3014,7 @@ registerServerReset(() => {
     // The new server's last Activity filter (task #172); the server is
     // already current when the resets run (serverStore applyServerSwitch).
     ...inboxStateForActivityFilter(readActivityFilterChoice(useServerStore.getState().current?.id)),
-    channelFilterId: null,
+    channelFilterId: readActivityChannelFilter(useServerStore.getState().current?.id),
     sortDirection: "desc",
     searchQuery: "",
     loading: false,

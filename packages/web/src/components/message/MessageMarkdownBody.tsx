@@ -42,6 +42,7 @@ import {
 import MentionLink from "./MentionLink";
 import { MessageWebLink } from "./MessageWebLink";
 import { PermalinkReferenceChip } from "./PermalinkReferenceChip";
+import { MessageRefPreviewChip } from "./MessageRefPreviewChip";
 import { STATIC_MENTION_CLASS, STATIC_REFERENCE_CLASS, WRAPPED_CHIP_PRESS_CLASS } from "./clickableAffordance";
 import MarkdownContent, {MarkdownCode, MarkdownLink} from "../markdown/MarkdownContent";
 import { isCustomProtocolHref } from "../markdown/CustomProtocolLink";
@@ -338,18 +339,11 @@ function useRenderMessageMarkdown(
               if (!onOpenMessageRef) return <span>{children}</span>;
               if (!channel) return <span>{children}</span>;
               return (
-                <MessageReferenceChip
-                  variant="link"
-                  render={
-                    <a href="#"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        void onOpenMessageRef?.(channel, target.messageId, target.threadParentShortId);
-                      }}>
-                      {children}
-                    </a>
-                  }
-                />
+                <MessageRefPreviewChip
+                  messageId={target.messageId}
+                  onOpen={() => void onOpenMessageRef?.(channel, target.messageId, target.threadParentShortId)}>
+                  {children}
+                </MessageRefPreviewChip>
               );
             }
 
