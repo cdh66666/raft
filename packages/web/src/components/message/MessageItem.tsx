@@ -269,6 +269,7 @@ import { ForwardIcon } from "./messageForwardIcon";
 import { MessageSelectTextDrawer } from "./DeferredMessageSelectTextDrawer";
 import { getForwardableMessages } from "./forwardSelectionUtils";
 import { AttachmentChip } from "./AttachmentChip";
+import { MobileAttachmentDownloadDialog, shouldUseMobileAttachmentDownload } from "./MobileAttachmentDownloadDialog";
 import { AttachmentMetaText } from "./AttachmentMetaText";
 import { getHumanDepartureLabel } from "../member/humanMembershipStatus";
 import {
@@ -3916,8 +3917,18 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
     openTaskConversation: openTaskConversationDialog,
   }, channelId ?? taskContextChannelId, taskNumber), [closeProfile, closeThread, nav, openLegacyTask, taskContextChannelId]);
 
+  const [mobileDownload, setMobileDownload] = useState<MessageAttachment | null>(null);
+  const closeMobileDownload = useCallback(() => setMobileDownload(null), []);
   const handleDownloadAttachment = useCallback(
-    (attachment: NonNullable<Message["attachments"]>[number]) => downloadAttachmentById(attachment),
+    (attachment: NonNullable<Message["attachments"]>[number]) => {
+      if (shouldUseMobileAttachmentDownload() &&
+          !isPreviewableImageAttachment(attachment) && !isPreviewableVideoAttachment(attachment) &&
+          !isPreviewableAudioAttachment(attachment) && !isPreviewableHtmlAttachment(attachment)) {
+        setMobileDownload(attachment);
+        return;
+      }
+      return downloadAttachmentById(attachment);
+    },
     [],
   );
 
@@ -4709,6 +4720,9 @@ const ConnectedMessageItem = memo(function ConnectedMessageItem({ message: rawMe
         </CollapsibleMessageContent>
         </MessageLinkCardsProvider>
         {/* Attached files */}
+        {mobileDownload && !readOnlyProjection ? (
+          <MobileAttachmentDownloadDialog key={mobileDownload.id} attachment={mobileDownload} close={closeMobileDownload} />
+        ) : null}
         {message.attachments && message.attachments.length > 0 ? (
           <ScreenshotAttachmentSummary attachments={message.attachments} />
         ) : null}

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { showToast } from "../toastBridge";
 import { useDocumentPreviewStore } from "../../store/documentPreviewStore";
 import { DocumentAttachmentPreviewModal } from "./attachmentPreviewChunk";
 import { downloadAttachmentById } from "./downloadAttachment";
+import { MobileAttachmentDownloadDialog, shouldUseMobileAttachmentDownload } from "./MobileAttachmentDownloadDialog";
+import type { MessageAttachment } from "../../store/messageStore";
 import type { DocumentPreviewUnavailableReason } from "../../store/documentPreviewStore";
 
 const UNAVAILABLE_NOTICE_TITLE_ID = {
@@ -27,6 +29,8 @@ export default function DocumentPreviewHost() {
   const close = useDocumentPreviewStore((s) => s.close);
   const unavailableNotice = useDocumentPreviewStore((s) => s.unavailableNotice);
   const clearUnavailableNotice = useDocumentPreviewStore((s) => s.clearUnavailableNotice);
+  const [mobileDownload, setMobileDownload] = useState<MessageAttachment | null>(null);
+  const closeMobileDownload = useCallback(() => setMobileDownload(null), []);
   // A preview that cannot open says so before its download starts (task
   // #164); the opener records the notice, this host owns the localized copy.
   useEffect(() => {
@@ -41,7 +45,12 @@ export default function DocumentPreviewHost() {
   // Hooks stay above the !entry early return; entry identity is stable from
   // the store selector, so these memoize on it directly.
   const onDownload = useCallback(() => {
-    if (entry) void downloadAttachmentById(entry.attachment);
+    if (!entry) return;
+    if (shouldUseMobileAttachmentDownload()) {
+      setMobileDownload(entry.attachment);
+      return;
+    }
+    void downloadAttachmentById(entry.attachment);
   }, [entry]);
   // A failed copy is reported rather than swallowed; the toast bridge keeps
   // this host renderable without a provider (its tests do exactly that).
@@ -59,15 +68,20 @@ export default function DocumentPreviewHost() {
   );
   if (!entry) return null;
   return (
-    <DocumentAttachmentPreviewModal
-      filename={entry.attachment.filename}
-      preview={entry.preview}
-      truncated={entry.truncated}
-      url={entry.url}
-      onClose={close}
-      onDownload={onDownload}
-      onCopyError={onCopyError}
-      comments={comments}
-    />
+    <>
+      <DocumentAttachmentPreviewModal
+        filename={entry.attachment.filename}
+        preview={entry.preview}
+        truncated={entry.truncated}
+        url={entry.url}
+        onClose={close}
+        onDownload={onDownload}
+        onCopyError={onCopyError}
+        comments={comments}
+      />
+      {mobileDownload ? (
+        <MobileAttachmentDownloadDialog key={mobileDownload.id} attachment={mobileDownload} close={closeMobileDownload} />
+      ) : null}
+    </>
   );
 }
