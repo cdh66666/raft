@@ -86,7 +86,7 @@ export function MobileAttachmentDownloadDialog({ attachment, close }: { attachme
         <DialogFooter>
           {state.kind === "ready" ? (
             <>
-              <Button nativeButton={false} role="link" render={<a href={state.href} download={attachment.filename} rel="noopener noreferrer" aria-label={title} />}>
+              <Button nativeButton={false} role="link" render={<a href={state.href} rel="noopener noreferrer" aria-label={title} />}>
                 {formatMessage({ id: "artifacts.attachment.download" })}
               </Button>
               {shareFile ? <Button onClick={handleShare}>{formatMessage({ id: "artifacts.shareMenu.sendFileToOtherApps" })}</Button> : null}
