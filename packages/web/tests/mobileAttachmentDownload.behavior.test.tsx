@@ -69,7 +69,7 @@ test("offers the native share sheet after reading bytes through the authenticate
   assert.equal(await shared.text(), "test");
 });
 
-test("routes the document preview's download action through the mobile dialog", async () => {
+test("keeps the dialog above the preview and alive after the preview closes", async () => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (media: string) => ({
@@ -83,7 +83,8 @@ test("routes the document preview's download action through the mobile dialog", 
       dispatchEvent() { return true; },
     }),
   });
-  apiGet.mockResolvedValueOnce({ data: { url } });
+  let resolveUrl: (value: unknown) => void = () => {};
+  apiGet.mockReturnValueOnce(new Promise((resolve) => { resolveUrl = resolve; }));
   useDocumentPreviewStore.setState({
     entry: { attachment, preview: {} as DocumentAttachmentPreview, truncated: false, url },
     unavailableNotice: null,
@@ -91,6 +92,14 @@ test("routes the document preview's download action through the mobile dialog", 
   renderWithIntl(<DocumentPreviewHost />);
 
   fireEvent.click(screen.getByRole("button", { name: "Download from preview" }));
+  // The preview closes immediately so its Lightbox cannot cover the dialog.
+  assert.equal(useDocumentPreviewStore.getState().entry, null, "preview must close on mobile download");
+  // The Host is still mounted: the dialog survives the preview closing and its
+  // authorized-URL request stays abortable only by the dialog itself.
+  const signal = (apiGet.mock.calls[0][1] as { signal?: AbortSignal }).signal;
+  assert.equal(signal?.aborted, false, "closing the preview must not abort the dialog request");
+
+  resolveUrl({ data: { url } });
   const link = await waitFor(downloadLink);
   assert.equal(link.href, url);
   assert.equal(apiGet.mock.calls.length, 1);
