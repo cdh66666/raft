@@ -42,7 +42,8 @@ test("shows a real, named download link after resolving the authorized attachmen
 
   const link = await waitFor(downloadLink);
   assert.equal(link.href, url);
-  assert.equal(link.download, attachment.filename);
+  assert.equal(link.hasAttribute("download"), false,
+    "a cross-origin download attribute is ignored by browsers (and WeChat WebView); the response Content-Disposition names the file");
   assert.equal(apiGet.mock.calls[0][0], "/attachments/attachment-1/url?disposition=attachment");
   assert.equal(apiGet.mock.calls.length, 1, "without file-share support, don't fetch extra bytes");
 });
