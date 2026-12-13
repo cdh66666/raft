@@ -41,6 +41,7 @@ import { ThreadPanelResolvingShell } from "./ThreadPanelResolvingShell";
 import { ThreadPanelHeader } from "./ThreadPanelHeader";
 import { ThreadSearchBar } from "./ThreadSearchBar";
 import { ThreadPanelReplies } from "./ThreadPanelReplies";
+import { ThreadPendingQuestions } from "../../components/actions/PendingQuestionCards";
 import { MessageSelectIntentProvider } from "../../components/message/MessageSelectIntentProvider";
 import { QuotedMessageLocalJumpContext, useThreadLocalQuoteJump } from "../../components/message/useJumpToQuotedMessage";
 import { ThreadPanelComposer } from "./ThreadPanelComposer";
@@ -641,6 +642,7 @@ export function AuthenticatedThreadPanel({
         originalOutOfView={parentOutOfView}
         allowExpand={allowExpand}
       />}
+      {threadChannelId && <ThreadPendingQuestions threadChannelId={threadChannelId} />}
       {/* Folded to its head by a region expanded in its column (#189 rule 5), its content stays laid out out of sight
           (index.css `data-thread-collapsed="expand"`), and out of reach: inert, whenever it mounts. */}
       <ThreadPanelContent inert={(presentation === "side" && foldedByExpand) || undefined}>
