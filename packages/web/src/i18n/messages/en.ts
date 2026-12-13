@@ -4361,6 +4361,7 @@ export const en = {
   "task.source.unloaded": "Message not loaded",
   "task.source.notRecorded": "Not recorded",
   "task.pendingQuestion.count": "Waiting for you · {count} card(s)",
+  "task.pendingQuestion.open": "Open card",
   "task.pendingQuestion.more": "{count} more",
   "task.pendingQuestion.fallback": "A card is waiting for your answer",
   "task.pendingRequest.fallback": "A request is waiting for your confirmation",

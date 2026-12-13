@@ -4261,6 +4261,7 @@ export const zhCn: Record<MessageId, string> = {
   "task.source.unloaded": "消息未加载",
   "task.source.notRecorded": "未记录",
   "task.pendingQuestion.count": "待你回答 · {count} 张卡",
+  "task.pendingQuestion.open": "去回答",
   "task.pendingQuestion.more": "还有 {count} 张",
   "task.pendingQuestion.fallback": "有卡片等你回答",
   "task.pendingRequest.fallback": "有请求等你确认",

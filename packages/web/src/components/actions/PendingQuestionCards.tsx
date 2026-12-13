@@ -7,6 +7,7 @@ import { useAuthStore } from "../../store/authStore";
 import { selectChannelMessageBucket, useMessageStore } from "../../store/messageStore";
 import type { Message } from "../../store/messageStore";
 import { useSearchContentStore } from "../../store/searchContentStore";
+import { subscribeMessageUpdated } from "../../store/messageUpdatedApply";
 import { useServerStore } from "../../store/serverStore";
 import { useThreadStore } from "../../store/threadStore";
 import type { Task } from "../../store/taskStore";
@@ -41,6 +42,15 @@ export function usePendingQuestionCards(channelId: string | null | undefined): M
   const serverId = useServerStore((s) => s.current?.id);
   const stored = useMessageStore((s) => (channelId ? selectChannelMessageBucket(s, channelId) : EMPTY));
   const [history, setHistory] = useState<Message[]>([]);
+  const [revision, setRevision] = useState(0);
+  // An answered card is an authoritative message update. Re-read the page so a
+  // history-only card (outside the loaded store window) disappears too.
+  useEffect(() => {
+    if (!channelId) return;
+    return subscribeMessageUpdated((patch) => {
+      if (patch.channelId === channelId) setRevision((value) => value + 1);
+    });
+  }, [channelId]);
   useEffect(() => {
     setHistory([]);
     if (!channelId) return;
@@ -54,7 +64,7 @@ export function usePendingQuestionCards(channelId: string | null | undefined): M
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [channelId]);
+  }, [channelId, revision]);
   return useMemo(() => {
     if (!userId || !serverId) return EMPTY;
     const byId = new Map<string, Message>();
@@ -91,6 +101,10 @@ export function PendingQuestionsStrip({
           id: "task.pendingRequest.fallback",
           defaultMessage: "有请求等你确认",
         });
+  const actionLabel = formatMessage({
+    id: "task.pendingQuestion.open",
+    defaultMessage: "去回答",
+  });
   return (
     <div
       role="status"
@@ -110,11 +124,11 @@ export function PendingQuestionsStrip({
           className="min-w-0 flex-1 truncate text-left font-medium underline decoration-current underline-offset-2"
           title={label}
         >
-          {label}
+          {actionLabel}
         </button>
       ) : (
         <span className="min-w-0 flex-1 truncate font-medium" title={label}>
-          {label}
+          {actionLabel}
         </span>
       )}
       {cards.length > 1 ? (
