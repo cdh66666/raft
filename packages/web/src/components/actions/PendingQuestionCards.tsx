@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { isActionCardReadOnlyInServer } from "@botiverse/raft-shared";
 import type { ActionCardMetadata } from "@botiverse/raft-shared";
@@ -65,7 +65,7 @@ export function usePendingQuestionCards(channelId: string | null | undefined): M
       .catch(() => {});
     return () => controller.abort();
   }, [channelId, revision]);
-  return useMemo(() => {
+  const pending = useMemo(() => {
     if (!userId || !serverId) return EMPTY;
     const byId = new Map<string, Message>();
     for (const message of [...history, ...stored]) byId.set(message.id, message);
@@ -76,6 +76,30 @@ export function usePendingQuestionCards(channelId: string | null | undefined): M
       })
       .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
   }, [history, serverId, stored, userId]);
+  // A card answered outside the loaded window may produce no message update
+  // here. While a pending card is showing, re-read the page on a short cadence
+  // and when the window regains focus, so the strip clears without reopening.
+  const hasPending = useRef(false);
+  useEffect(() => {
+    hasPending.current = pending.length > 0;
+  }, [pending.length]);
+  useEffect(() => {
+    if (!channelId) return;
+    const timer = setInterval(() => {
+      if (hasPending.current) setRevision((value) => value + 1);
+    }, 5000);
+    const refreshIfPending = () => {
+      if (hasPending.current) setRevision((value) => value + 1);
+    };
+    window.addEventListener("focus", refreshIfPending);
+    document.addEventListener("visibilitychange", refreshIfPending);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshIfPending);
+      document.removeEventListener("visibilitychange", refreshIfPending);
+    };
+  }, [channelId]);
+  return pending;
 }
 
 /** The visible strip. Question text only; clicking is optional. */
