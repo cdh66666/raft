@@ -42,6 +42,7 @@ import EmptyState from "../ui/EmptyState";
 import { SkeletonTextBar } from "../ui/Skeleton";
 
 import { StatusBadge, TASK_STATUS_UI } from "./StatusBadge";
+import { TaskPendingQuestions } from "./TaskPendingQuestions";
 import { useTaskAssigneeIdentity } from "./TaskAssignee";
 import TaskHeadPullDown from "./TaskHeadPullDown";
 import TaskModalHead, { TaskModalHeadSkeleton } from "./TaskModalHead";
@@ -574,6 +575,9 @@ function TaskConversationTimeline({ task, presentation, page, conversationChanne
   return (
     <>
       {head}
+      {conversationChannelId ? (
+        <TaskPendingQuestions task={task} conversationChannelId={conversationChannelId} />
+      ) : null}
       <div
         className="flex min-h-0 flex-1 flex-col"
         data-testid="task-conversation-timeline"
