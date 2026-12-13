@@ -642,7 +642,7 @@ export function AuthenticatedThreadPanel({
         originalOutOfView={parentOutOfView}
         allowExpand={allowExpand}
       />}
-      {threadChannelId && <ThreadPendingQuestions threadChannelId={threadChannelId} />}
+      {threadChannelId && <ThreadPendingQuestions parentChannelId={parentChannelId} parentMessageId={parentMessageId} threadChannelId={threadChannelId} />}
       {/* Folded to its head by a region expanded in its column (#189 rule 5), its content stays laid out out of sight
           (index.css `data-thread-collapsed="expand"`), and out of reach: inert, whenever it mounts. */}
       <ThreadPanelContent inert={(presentation === "side" && foldedByExpand) || undefined}>

@@ -6,6 +6,7 @@ import api from "../../api/client";
 import { useAuthStore } from "../../store/authStore";
 import { selectChannelMessageBucket, useMessageStore } from "../../store/messageStore";
 import type { Message } from "../../store/messageStore";
+import { useSearchContentStore } from "../../store/searchContentStore";
 import { useServerStore } from "../../store/serverStore";
 import { useThreadStore } from "../../store/threadStore";
 import type { Task } from "../../store/taskStore";
@@ -152,15 +153,32 @@ export function TaskPendingQuestions({
   );
 }
 
-/** Original message / thread panel: under its header while the replies scroll. */
-export function ThreadPendingQuestions({ threadChannelId }: { threadChannelId: string | null }) {
+/** Original message / thread panel: under its header while the replies scroll.
+ * Clicks use the same thread-locating path as a deep link (thread store + the
+ * right-panel slot focus), so a card the timeline has not rendered yet still
+ * becomes the focus target. */
+export function ThreadPendingQuestions({
+  parentChannelId,
+  parentMessageId,
+  threadChannelId,
+}: {
+  parentChannelId: string | null;
+  parentMessageId: string | null;
+  threadChannelId: string | null;
+}) {
   const cards = usePendingQuestionCards(threadChannelId);
   return (
     <PendingQuestionsStrip
       cards={cards}
       onOpen={(id) => {
-        const element = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
-        element?.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!parentChannelId || !parentMessageId || !threadChannelId) return;
+        void useThreadStore.getState().openThread({
+          parentChannelId,
+          parentMessageId,
+          threadChannelId,
+          focusedMessageId: id,
+        });
+        useSearchContentStore.getState().open({ kind: "thread", id: threadChannelId, messageId: id });
       }}
     />
   );
